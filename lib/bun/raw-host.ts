@@ -67,17 +67,44 @@ function lockPolicy(policy: string) {
   }
 }
 
-export async function launch(args: string[]) {
+// Leaves only host settings and Nix Git on PATH, then selects the trusted linked worktree.
+function hostRepository() {
   if (process.platform !== "linux") throw new Error("raw isolated Codex requires Linux or WSL2");
-  const launcherPackage = process.env.CODEX_RAW_LAUNCHER ?? "";
-  const launcherSource = process.env.CODEX_RAW_LAUNCHER_SOURCE_SHA256 ?? "";
-  const originalPath = process.env.PATH;
   const git = dirname(nixExecutable("git"));
   for (const key of Object.keys(process.env))
     if (!hostEnvironment.includes(key)) delete process.env[key];
   process.env.PATH = git;
   const repo = Repository.discover(process.cwd(), { linkedOnly: true });
   if (!trusted(repo)) throw new Error("untrusted repository; run devshell-env trust");
+  return repo;
+}
+
+function admittedPolicy(repo: Repository) {
+  const policy = inputPolicy(repo);
+  if (!lstatSync(policy, { throwIfNoEntry: false }))
+    throw new Error(
+      "public inputs are not admitted; run devshell-env admit --git-head FULL_SHA -- FILES",
+    );
+  return policy;
+}
+
+export async function returnRetained(session: string) {
+  const repo = hostRepository();
+  const policy = admittedPolicy(repo);
+  const lock = lockPolicy(policy);
+  try {
+    const head = await returnRawResult(repo, session, { policy });
+    console.log(`returned HEAD ${head}, index and ordinary worktree changes`);
+  } finally {
+    closeSync(lock);
+  }
+}
+
+export async function launch(args: string[]) {
+  const launcherPackage = process.env.CODEX_RAW_LAUNCHER ?? "";
+  const launcherSource = process.env.CODEX_RAW_LAUNCHER_SOURCE_SHA256 ?? "";
+  const originalPath = process.env.PATH;
+  const repo = hostRepository();
   if (!statSync(join(repo.root, "flake.nix"), { throwIfNoEntry: false })?.isFile())
     throw new Error("no flake.nix at the worktree root");
   if (originalPath !== undefined) process.env.PATH = originalPath;
@@ -85,11 +112,7 @@ export async function launch(args: string[]) {
   const python = executable("python3");
   if (python?.startsWith(nixStore + "/")) paths.push(dirname(python));
   process.env.PATH = [...new Set(paths)].join(delimiter);
-  const policy = inputPolicy(repo);
-  if (!lstatSync(policy, { throwIfNoEntry: false }))
-    throw new Error(
-      "public inputs are not admitted; run devshell-env admit --git-head FULL_SHA -- FILES",
-    );
+  const policy = admittedPolicy(repo);
   const lock = lockPolicy(policy);
   const controller = new AbortController();
   let interrupted = 0;
@@ -147,11 +170,7 @@ export async function launch(args: string[]) {
       },
     );
     controller.signal.throwIfAborted();
-    if (!lstatSync(join(session, "result/codex-started"), { throwIfNoEntry: false })?.isFile())
-      throw new Error(
-        "initialization incomplete; session retained, review public inputs and restart",
-      );
-    const head = await returnRawResult(repo, session);
+    const head = await returnRawResult(repo, session, { policy });
     console.log(`returned HEAD ${head}, index and ordinary worktree changes`);
     return interrupted || status;
   } catch (error) {

@@ -286,7 +286,32 @@ function deniedFiles(runtime: unknown) {
   return workspace ?? {};
 }
 
-export async function returnRawResult(repo: Repository, session: string): Promise<string> {
+function readMarker(session: string, name: string) {
+  try {
+    return readResultFile(session, "result/" + name).bytes.toString();
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
+
+// Host callers bind the session to the locked policy and require a finished export.
+function checkHostSession(session: string, record: Record<string, unknown>, policy: string) {
+  if (record.policy !== policy)
+    throw new Error("session belongs to another worktree or repository");
+  if (readMarker(session, "codex-started") === undefined)
+    throw new Error(
+      "initialization incomplete; session retained, review public inputs and restart",
+    );
+  const exitCode = readMarker(session, "exit-code")?.trim();
+  if (!exitCode || !/^\d{1,3}$/.test(exitCode) || Number(exitCode) > 255)
+    throw new Error("result export incomplete; the session is retained for recovery");
+}
+
+export async function returnRawResult(
+  repo: Repository,
+  session: string,
+  host?: { policy: string },
+): Promise<string> {
   if (!isAbsolute(session) || normalize(session) !== session)
     throw new Error("session requires an absolute normalized path");
   const sessionFile = openParent(join(session, "session.json"));
@@ -309,6 +334,7 @@ export async function returnRawResult(repo: Repository, session: string): Promis
     !equalStrictJSON(record.repository, repo.identity())
   )
     throw new Error("session belongs to another worktree or repository");
+  if (host) checkHostSession(session, record, host.policy);
   repo.checkUnchanged(record.repository);
   const { branch, git_head: before, policy, index_tree: beforeIndex } = record;
   if (
