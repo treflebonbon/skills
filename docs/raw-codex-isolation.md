@@ -72,7 +72,7 @@ devshell-env return --session "${XDG_STATE_HOME:-$HOME/.local/state}/devshell-en
 - 登録済みファイルが変わっておらず、返却するファイルが未登録の作業ファイルと衝突しないこと
 - 同じ worktree で raw 起動や別の返却が動いていないこと。起動と同じ入力 lock を取得します。
 
-session の owner と mode、symlink の検査は起動後の返却と同じです。別 worktree の session、未完了の初期化や書き出し、上記の変化を検出すると、何も書き換えずに停止します。成功すると、commit、index、通常ファイルを返却し、次回の公開入力登録を更新します。同じ session をもう一度返却しても、HEAD が進んでいるため拒否されます。
+session の owner と mode、symlink の検査は起動後の返却と同じです。別 worktree の session、未完了の初期化や書き出し、上記の変化を検出すると、何も書き換えずに停止します。成功すると、commit、index、通常ファイルを返却し、次回の公開入力登録を更新します。返却済みの記録は残しません。同じ session をもう一度返却すると、最初の返却で変わった HEAD、index、ファイルを検出して拒否します。返却する変更がない session は再返却も成功しますが、何も書き換えません。
 
 返却中の I/O 障害では、全体の rollback を保証しません。先に設置したファイルが残る場合があり、再返却では復旧できません。session 内の `root/` 以下の snapshot、`result/commits.bundle`、`result/head`、`result/index-tree` は残るので、それを確認して人が復旧します。
 
