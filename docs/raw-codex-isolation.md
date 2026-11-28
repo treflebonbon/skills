@@ -65,7 +65,7 @@ gateway cleanup の失敗などで返却前に止まった session は、隔離�
 devshell-env return --session "${XDG_STATE_HOME:-$HOME/.local/state}/devshell-env/sessions/SESSION_ID"
 ```
 
-対象は、起動時の表示と `result/` の内容で選びます。返却できるのは、初期化を示す `result/codex-started` と、書き出しの最後に作られる `result/exit-code` が両方ある session だけです。前提は次のとおりです。
+対象は起動時に表示された session directory で選びます。表示が残っていない場合は `sessions/` 配下の各 `session.json` の `root` が元の worktree と一致するものを探し、`root/` 以下の snapshot と `result/` の内容を確認します。返却できるのは、初期化を示す `result/codex-started` と、書き出しの最後に作られる `result/exit-code` が両方ある session だけです。前提は次のとおりです。
 
 - trust と、session を作成したときの公開入力登録が変わっていないこと
 - 元の worktree の branch、HEAD、index が保存時のままであること

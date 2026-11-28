@@ -514,7 +514,7 @@ for mode, exit_code in (("interrupt", 143), ("cleanup-failure", 17)):
                 assert (work / "signal-ready").is_file()
                 reject_after = subprocess.run([base / "bin/devshell-env", "return", "--session", session], cwd=work, env=environment, text=True, capture_output=True, timeout=60)
                 assert reject_after.returncode == 1 and "host branch changed" in reject_after.stderr, reject_after
-            retried =subprocess.run([*argv, "true"], cwd=work, env=environment, text=True, capture_output=True, timeout=90)
+            retried = subprocess.run([*argv, "true"], cwd=work, env=environment, text=True, capture_output=True, timeout=90)
             assert retried.returncode == 0, retried
             assert "returned HEAD" in retried.stdout, retried
         finally:
