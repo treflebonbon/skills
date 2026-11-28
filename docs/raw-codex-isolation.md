@@ -30,7 +30,7 @@ skills の source を完全なコミット SHA に固定し、配布先と同じ
 
 ### dotfiles 側の切り替え
 
-1. `private_dot_local/bin/executable_devshell-env` の `codex`／`admit` と、グローバル `codex-worktree` は固定版 plugin の実行ファイルを選ぶため、公開入口のパスを引き継げます。汎用 `devshell-env` は固定版から `treflebonbon_skills.devshell_environment` を直接 import しています。pin の更新前に、汎用側の trust、`with-env`、Claude 用の準備・hook を新しい実装へ接続し、既存の dotenv 契約を確認します。退役検証の `.chezmoitemplates/local-skills-legacy.py` も同じ旧 Python module の存在を確認するため、固定版の新しい依存を検査するよう更新します。検証には `tests/claude-devshell-env.bats` と `tests/legacy-skills-retirement.bats` を使います。
+1. `private_dot_local/bin/executable_devshell-env` の `codex`／`admit` と、グローバル `codex-worktree` は固定版 plugin の実行ファイルを選ぶため、公開入口のパスを引き継げます。保持済み session の `return` を dotfiles の入口から使う場合は、同じ転送対象に `return` を追加します。汎用 `devshell-env` は固定版から `treflebonbon_skills.devshell_environment` を直接 import しています。pin の更新前に、汎用側の trust、`with-env`、Claude 用の準備・hook を新しい実装へ接続し、既存の dotenv 契約を確認します。退役検証の `.chezmoitemplates/local-skills-legacy.py` も同じ旧 Python module の存在を確認するため、固定版の新しい依存を検査するよう更新します。検証には `tests/claude-devshell-env.bats` と `tests/legacy-skills-retirement.bats` を使います。
 2. 利用側 flake でホストの Bun・Perl と Nix ツールを用意し、導入する版と同じ source から隔離用 launcher をビルドします。固定版の source で file-safety cache と、ホストの process 置換を使う場合の launcher cache を明示準備します。 [利用側での pin と launcher の準備](raw-codex-host-launcher.md#48-への引き継ぎ)
 3. 上記を揃えた版に `private_dot_config/nix-devshell/skills-plugin.json` の pin を更新し、通常の plugin 同期後に `sync-skills-plugin --verify-only` で照合します。公開入口と固定版の dispatch を dotfiles 側の raw fixture で確認します。
 
@@ -56,6 +56,25 @@ raw の permission requirements には、snapshot workspace と Git metadata、�
 raw 起動はホストの HOME、Nix daemon、任意の継承環境変数、未登録ファイルを渡しません。専用 user・filesystem・PID・network namespace と使い捨ての Nix store を作り、登録済み snapshot と選択済み Nix tool closure だけを使用します。host Codex login は host 側の model gateway が利用し、token や認証ファイルは隔離内へコピーしません。モデル gateway は Responses API に限定され、依存取得は登録済み domain allowlist と公開 IP の gateway を通ります。GitHub は別途人が用意した topic policy がある場合だけ公開 metadata gateway を使います。
 
 実行 state は `${XDG_STATE_HOME:-$HOME/.local/state}/devshell-env/inputs/` と `sessions/` に保存され、package checkout は書き換えません。各起動は session directory を表示します。隔離内では同じ host worktree を並行編集しないでください。終了後は commit、index、通常ファイルの結果を元へ返し、次の公開入力登録を更新します。HEAD・index・入力の競合、未登録ファイルとの衝突、失敗した初期化や gateway cleanup は返却を止め、session を復旧用に保持します。返却中の I/O 障害に対する全体 atomic rollback は保証しないため、保存された snapshot と bundle を確認してから人が復旧します。成功後の session も自動削除しません。
+
+### 保持済み session の再返却
+
+gateway cleanup の失敗などで返却前に止まった session は、隔離コマンドを再実行せずに返却できます。起動時に表示された session directory を確認してから、元の linked worktree で実行します。
+
+```bash
+devshell-env return --session "${XDG_STATE_HOME:-$HOME/.local/state}/devshell-env/sessions/SESSION_ID"
+```
+
+対象は、起動時の表示と `result/` の内容で選びます。返却できるのは、初期化を示す `result/codex-started` と、書き出しの最後に作られる `result/exit-code` が両方ある session だけです。前提は次のとおりです。
+
+- trust と、session を作成したときの公開入力登録が変わっていないこと
+- 元の worktree の branch、HEAD、index が保存時のままであること
+- 登録済みファイルが変わっておらず、返却するファイルが未登録の作業ファイルと衝突しないこと
+- 同じ worktree で raw 起動や別の返却が動いていないこと。起動と同じ入力 lock を取得します。
+
+session の owner と mode、symlink の検査は起動後の返却と同じです。別 worktree の session、未完了の初期化や書き出し、上記の変化を検出すると、何も書き換えずに停止します。成功すると、commit、index、通常ファイルを返却し、次回の公開入力登録を更新します。同じ session をもう一度返却しても、HEAD が進んでいるため拒否されます。
+
+返却中の I/O 障害では、全体の rollback を保証しません。先に設置したファイルが残る場合があり、再返却では復旧できません。session 内の `root/` 以下の snapshot、`result/commits.bundle`、`result/head`、`result/index-tree` は残るので、それを確認して人が復旧します。
 
 ホストでは Bun が公開入力・policy・gateway と結果返却を管理します。起動中は gateway の状態を同じプロセスに保持し、終了・中断時に接続と listener を閉じます。namespace の準備は `unshare` の中で Bun と `ip` を実行し、`setpriv` で継承・ambient capability を落としてから bubblewrap へ exec します。隔離内の Codex 初期化と `with-env` は、検査済み launcher が Bun を準備子として実行し、同じ PID で target へ exec します。bridge、DNS、隔離用 GitHub クライアントは Bun を使います。
 

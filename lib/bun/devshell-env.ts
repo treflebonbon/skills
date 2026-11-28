@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { trustCommand } from "./devshell-environment.ts";
 import { Repository } from "./git-context.ts";
@@ -5,7 +6,8 @@ import { admitRawInputs } from "./raw-admission.ts";
 import { validateCodexArguments } from "./raw-codex-arguments.ts";
 import { rawArguments } from "./raw-exec-frame.ts";
 
-const usage = "usage: devshell-env {trust|untrust|status|admit|codex|with-env}";
+const usage = "usage: devshell-env {trust|untrust|status|admit|codex|return|with-env}";
+const returnUsage = "usage: devshell-env return --session SESSION_DIRECTORY";
 const admissionUsage =
   "usage: devshell-env admit --git-head FULL_SHA [--mcp {context7,serena}] [--github-policy PATH] -- FILES";
 const [command, ...args] = process.platform === "linux" ? rawArguments() : process.argv.slice(2);
@@ -57,6 +59,18 @@ try {
     case "admit":
       admission();
       break;
+    case "return": {
+      let session;
+      try {
+        ({ session } = parseArgs({ args, options: { session: { type: "string" } } }).values);
+      } catch (error) {
+        throw new UsageError(`${returnUsage}\n${(error as Error).message}`);
+      }
+      if (!session) throw new UsageError(returnUsage);
+      const { returnRetained } = await import("./raw-host.ts");
+      await returnRetained(resolve(session));
+      break;
+    }
     case "with-env":
       throw new Error(
         args[0] !== "--prepared"
