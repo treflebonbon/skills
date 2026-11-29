@@ -32,7 +32,7 @@ raw_prerequisites() {
   printf 'import { openSync } from "node:fs";\nimport { native } from "%s/lib/bun/file-safety.ts";\nnative.fstatat(openSync("/", "r"), "tmp");\n' \
     "$PROJECT_ROOT" >"$check"
   if ! loaded="$("$PROJECT_ROOT/lib/bun/run" run "$check" 2>&1)"; then
-    problems+="native file-safety cache を使えません（$TREFLEBONBON_FILE_SAFETY_DIR）: $(grep -m1 '^error:' <<<"$loaded")"$'\n'
+    problems+="native file-safety cache を使えません（$TREFLEBONBON_FILE_SAFETY_DIR）: $(grep -m1 '^error:' <<<"$loaded" || printf '%s' "$loaded")"$'\n'
     problems+="  保存先を変える場合は、準備時と Bats 実行時に同じ TREFLEBONBON_FILE_SAFETY_DIR を export します。"$'\n'
   fi
   for tool in nix bash cat git codex gh bwrap bun unshare ip setpriv; do

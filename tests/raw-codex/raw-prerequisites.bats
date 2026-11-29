@@ -30,3 +30,12 @@ setup() {
   [ "$status" -ne 0 ]
   [[ "$output" == *'CODEX_RAW_LAUNCHER'* && "$output" == *'CODEX_RAW_LAUNCHER_SOURCE_SHA256'* ]]
 }
+
+@test "raw fixture keeps the runner diagnosis when the file-safety check cannot start" {
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho 1.3.0\n' >"$BATS_TEST_TMPDIR/bin/bun"
+  chmod +x "$BATS_TEST_TMPDIR/bin/bun"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run raw_fixture
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'native file-safety cache を使えません'*'Bun 1.4.4 以上が必要です'* ]]
+}
