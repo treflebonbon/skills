@@ -390,3 +390,141 @@ PY
   [ ! -e "$RAW_BASE/shell-started" ]
   [ ! -e "$RAW_BASE/python-started" ]
 }
+
+@test "interrupting the public raw host or failing gateway cleanup preserves host state and releases the lock" {
+  raw_fixture
+  cat >"$RAW_BASE/work/task.sh" <<'SH'
+set -eu
+printf 'isolated edit\n' >> source.txt
+git add source.txt
+git commit -qm 'test: interrupted result'
+touch signal-ready
+while [ ! -e finish-task ]; do sleep 0.1; done
+exit 17
+SH
+  printf 'host source\n' >"$RAW_BASE/work/source.txt"
+  raw_admit flake.nix task.sh source.txt
+
+  run python3 - "$RAW_BASE" <<'PY'
+import json, os, shutil, signal, subprocess, sys, time
+from pathlib import Path
+
+base = Path(sys.argv[1])
+environment = os.environ | {
+    "HOME": str(base / "home"),
+    "CODEX_HOME": str(base / "home/.codex"),
+    "XDG_STATE_HOME": str(base / "state"),
+}
+work = base / "work"
+argv = [base / "bin/codex-worktree", "sandbox", "--"]
+sessions = base / "state/devshell-env/sessions"
+for mode, exit_code in (("interrupt", 143), ("cleanup-failure", 17)):
+    before = set(sessions.glob("*"))
+    existing = set(Path("/tmp").glob("cxi-*"))
+    log = base / f"{mode}.log"
+    moved = None
+    with log.open("wb") as stream:
+        process = subprocess.Popen([*argv, "bash", "task.sh"], cwd=work, env=environment, stdout=stream, stderr=stream)
+        try:
+            deadline = time.monotonic() + 90
+            marker = None
+            while time.monotonic() < deadline:
+                for session in set(sessions.glob("*")) - before:
+                    candidate = session / "root" / str(work).lstrip("/") / "signal-ready"
+                    if candidate.is_file():
+                        marker = candidate
+                        break
+                if marker or process.poll() is not None:
+                    break
+                time.sleep(0.05)
+            assert marker and process.poll() is None, log.read_text()
+            gates = set(Path("/tmp").glob("cxi-*")) - existing
+            gates = {path for path in gates if (path / "dependencies/service.sock").is_socket()}
+            assert gates, log.read_text()
+            if mode == "interrupt":
+                running = next(path for path in sessions.glob("*") if marker.is_relative_to(path))
+                locked = subprocess.run([base / "bin/devshell-env", "return", "--session", running], cwd=work, env=environment, text=True, capture_output=True, timeout=15)
+                assert locked.returncode == 1 and "locked by another raw session" in locked.stderr, locked
+                competing = subprocess.run([*argv, "true"], cwd=work, env=environment, text=True, capture_output=True, timeout=15)
+                assert competing.returncode == 1 and "locked by another raw session" in competing.stderr, competing
+                process.send_signal(signal.SIGTERM)
+            else:
+                assert len(gates) == 1, gates
+                gate = next(iter(gates))
+                moved = gate.rename(gate.with_name("moved-" + gate.name))
+                (marker.parent / "finish-task").touch()
+            assert process.wait(timeout=20) == exit_code, log.read_text()
+            assert all(not path.exists() for path in gates), gates
+            if mode == "cleanup-failure":
+                assert "gateway cleanup failed" in log.read_text(), log.read_text()
+            assert "returned HEAD" not in log.read_text(), log.read_text()
+            assert marker.exists() and not (work / "signal-ready").exists()
+            assert (work / "source.txt").read_text() == "host source\n"
+            if mode == "cleanup-failure":
+                session = next(path for path in sessions.glob("*") if marker.is_relative_to(path))
+                git = lambda *args, cwd=work: subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True, check=True).stdout
+                host_head = git("rev-parse", "HEAD")
+                def reject(reason, target=session, cwd=work):
+                    current = git("rev-parse", "HEAD")
+                    rejected = subprocess.run([base / "bin/devshell-env", "return", "--session", target], cwd=cwd, env=environment, text=True, capture_output=True, timeout=60)
+                    assert rejected.returncode == 1 and reason in rejected.stderr, (reason, rejected)
+                    assert (work / "source.txt").read_text() == "host source\n"
+                    assert git("rev-parse", "HEAD") == current
+                result = session / "result"
+                for name, reason in (("exit-code", "result export incomplete"), ("codex-started", "initialization incomplete")):
+                    (result / name).rename(result / (name + ".saved"))
+                    reject(reason)
+                    (result / (name + ".saved")).rename(result / name)
+                session.chmod(0o755)
+                reject("session must be private")
+                session.chmod(0o700)
+                (base / "session-link").symlink_to(session)
+                reject("ENOTDIR", base / "session-link")
+                git("worktree", "add", "-qb", "other", str(base / "other"), "task")
+                admitted = subprocess.run([base / "bin/devshell-env", "admit", "--git-head", host_head.strip(), "--", "flake.nix"], cwd=base / "other", env=environment, text=True, capture_output=True)
+                assert admitted.returncode == 0, admitted
+                reject("session belongs to another worktree", cwd=base / "other")
+                git("commit", "-q", "--allow-empty", "-m", "test: host moved")
+                reject("host branch changed")
+                git("reset", "-q", "--soft", "HEAD~1")
+                git("switch", "-qc", "moved")
+                reject("host branch changed")
+                git("switch", "-q", "task")
+                (work / "task.sh").chmod(0o755)
+                reject("host input changed")
+                (work / "task.sh").chmod(0o644)
+                git("update-index", "--chmod=+x", "task.sh")
+                reject("host index changed")
+                git("update-index", "--chmod=-x", "task.sh")
+                (work / "signal-ready").write_text("host only\n")
+                reject("unapproved host file")
+                (work / "signal-ready").unlink()
+                policy = next(path for path in (base / "state/devshell-env/inputs").glob("*.json") if json.loads(path.read_text())["root"] == os.path.realpath(work))
+                saved = policy.read_bytes()
+                approval = json.loads(saved)
+                approval["files"]["task.sh"]["executable"] = True
+                policy.write_text(json.dumps(approval))
+                reject("input approval changed")
+                policy.write_bytes(saved)
+                returned = subprocess.run([base / "bin/devshell-env", "return", "--session", session], cwd=work, env=environment, text=True, capture_output=True, timeout=60)
+                assert returned.returncode == 0 and "returned HEAD" in returned.stdout, returned
+                assert git("log", "-1", "--format=%s") == "test: interrupted result\n"
+                assert git("diff", "--cached", "--name-only") == ""
+                assert (work / "source.txt").read_text() == "host source\nisolated edit\n"
+                assert (work / "signal-ready").is_file()
+                reject_after = subprocess.run([base / "bin/devshell-env", "return", "--session", session], cwd=work, env=environment, text=True, capture_output=True, timeout=60)
+                assert reject_after.returncode == 1 and "host branch changed" in reject_after.stderr, reject_after
+            retried = subprocess.run([*argv, "true"], cwd=work, env=environment, text=True, capture_output=True, timeout=90)
+            assert retried.returncode == 0, retried
+            assert "returned HEAD" in retried.stdout, retried
+        finally:
+            try:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+            finally:
+                if moved is not None:
+                    shutil.rmtree(moved)
+PY
+  raw_assert_status 0
+}
