@@ -120,6 +120,12 @@ package／一般 skill の契約、TypeScript evidence ドライバーと dogfoo
 
 `npm test` は Bun CLI の型検査・`tests/bun/` の Bun suite、Python の unittest discovery、dogfood / domain-modeling-studio / WSL2 browser package の Node suite、`pr-screenshots` のコメント添付・Dogfood・WSL2 browser package・raw Codex の Bats fixture、および公開 `tests/*.bats` と `tests/cli/*.bats` を実行します。通常 suite は実 browser suite を起動しません。`npm run test:plugin-cli` は3 CLI すべてを要求する install smoke test で、モデルを呼ぶ実 session の証拠にはなりません。
 
+raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#必要な環境)を満たすホストで実行します。実行前に次の 3 点を用意します。fixture は raw 入口を分離した `HOME` で起動しますが、native cache の場所は `HOME` を差し替える前にホストの値（`TREFLEBONBON_FILE_SAFETY_DIR`、`XDG_CACHE_HOME`、`~/.cache` の順）で決めて引き継ぎます。前提が欠けている場合は、fixture が不足している項目と準備方法を表示して失敗します。skip による成功扱いにはしません。
+
+- `lib/bun/run run lib/bun/prepare-file-safety.ts` で準備した native file-safety cache。既定以外の場所を使う場合は、準備時と Bats の実行時に同じ `TREFLEBONBON_FILE_SAFETY_DIR` を export します。
+- PATH 上で Nix store の実体に解決される `nix`、`bash`、`cat`、`git`、`codex`、`gh`、`bwrap`、`bun`、util-linux の `unshare`・`setpriv`、iproute2 の `ip`。
+- Nix でビルドした raw launcher の store path を指す `CODEX_RAW_LAUNCHER` と、その `sourceSha256` を指す `CODEX_RAW_LAUNCHER_SOURCE_SHA256`。 [利用側 flake の準備](raw-codex-launcher-proof.md#利用側-flake-と-45-への引継ぎ)
+
 ## product-guide のブラウザ受入（人手）
 
 `tests/bun/product-guide.test.ts` は CLI の終了コードと出力ファイルだけを検証します。表示は自動化しておらず、リリースの受入で人が次を確認し、結果と未確認の項目を記録します。
