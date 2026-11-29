@@ -1,5 +1,6 @@
 # Real public raw entry fixtures. Only dummy, explicitly enumerated inputs enter.
 raw_fixture() {
+  raw_prerequisites || return
   RAW_BASE="$BATS_TEST_TMPDIR/raw"
   mkdir -p "$RAW_BASE/home/.codex" "$RAW_BASE/bin"
   git init -q "$RAW_BASE/repo"
@@ -21,6 +22,33 @@ raw_fixture() {
   cp "$RAW_BASE/work/.env" "$RAW_BASE/work/nested/.env"
   cp "$RAW_BASE/work/.env" "$RAW_BASE/work/nested/renamed"
   printf 'test -z "${RAW_DUMMY_SECRET+x}"\n' >"$RAW_BASE/work/task.sh"
+}
+
+# raw entries run under an isolated HOME, so resolve the host cache before HOME changes.
+raw_prerequisites() {
+  export TREFLEBONBON_FILE_SAFETY_DIR="${TREFLEBONBON_FILE_SAFETY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/treflebonbon-skills/file-safety}"
+  local problems="" tools="" check="$BATS_TEST_TMPDIR/file-safety-check.ts" loaded tool path
+  # Load the cache through the product module so its layout and checks stay in one place.
+  printf 'import { openSync } from "node:fs";\nimport { native } from "%s/lib/bun/file-safety.ts";\nnative.fstatat(openSync("/", "r"), "tmp");\n' \
+    "$PROJECT_ROOT" >"$check"
+  if ! loaded="$("$PROJECT_ROOT/lib/bun/run" run "$check" 2>&1)"; then
+    problems+="native file-safety cache を使えません（$TREFLEBONBON_FILE_SAFETY_DIR）: $(grep -m1 '^error:' <<<"$loaded" || printf '%s' "$loaded")"$'\n'
+    problems+="  保存先を変える場合は、準備時と Bats 実行時に同じ TREFLEBONBON_FILE_SAFETY_DIR を export します。"$'\n'
+  fi
+  for tool in nix bash cat git codex gh bwrap bun unshare ip setpriv; do
+    path="$(command -v "$tool")" && path="$(readlink -f "$path")" || path="見つかりません"
+    [[ "$path" == /nix/store/* ]] || tools+="  $tool: $path"$'\n'
+  done
+  if [ -z "${CODEX_RAW_LAUNCHER:-}" ] || [ -z "${CODEX_RAW_LAUNCHER_SOURCE_SHA256:-}" ]; then
+    problems+="raw launcher が選択されていません。Nix でビルドした raw-codex-launcher の store path を CODEX_RAW_LAUNCHER、その sourceSha256 を CODEX_RAW_LAUNCHER_SOURCE_SHA256 に export してください。"$'\n'
+  fi
+  if [ -n "$tools" ]; then
+    problems+="raw isolation の tool は PATH 上で /nix/store の実体が必要です（unshare・setpriv は util-linux、ip は iproute2）:"$'\n'"$tools"
+  fi
+  if [ -n "$problems" ]; then
+    printf 'raw Codex の Bats の前提が不足しています。\n%s' "$problems" >&2
+    return 1
+  fi
 }
 
 raw_flake() {
