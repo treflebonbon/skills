@@ -42,7 +42,8 @@ test("package 契約は旧 corpus の12拒否と正常な配布物を区別し�
         ],
         {
           cwd: directory,
-          env: { ...process.env, PATH: bin + ":" + process.env.PATH },
+          // CLAUDECODE があると bun test は case ごとの (pass) 行を出さない
+          env: { ...process.env, CLAUDECODE: undefined, PATH: bin + ":" + process.env.PATH },
           encoding: "utf8",
           timeout: 30_000,
         },
