@@ -27,12 +27,13 @@ raw_fixture() {
 # raw entries run under an isolated HOME, so resolve the host cache before HOME changes.
 raw_prerequisites() {
   export TREFLEBONBON_FILE_SAFETY_DIR="${TREFLEBONBON_FILE_SAFETY_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/treflebonbon-skills/file-safety}"
-  local problems="" tools="" arch digest tool path
-  case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) arch="$(uname -m)" ;; esac
-  digest="$(sha256sum "$PROJECT_ROOT/lib/bun/file-safety-native.c")"
-  if [ ! -f "$TREFLEBONBON_FILE_SAFETY_DIR/${digest%% *}-linux-$arch/artifact/file-safety.node" ]; then
-    problems+="native file-safety cache がありません: $TREFLEBONBON_FILE_SAFETY_DIR"$'\n'
-    problems+="  lib/bun/run run lib/bun/prepare-file-safety.ts で準備してください。保存先を変える場合は、準備時と Bats 実行時に同じ TREFLEBONBON_FILE_SAFETY_DIR を export します。"$'\n'
+  local problems="" tools="" check="$BATS_TEST_TMPDIR/file-safety-check.ts" loaded tool path
+  # Load the cache through the product module so its layout and checks stay in one place.
+  printf 'import { openSync } from "node:fs";\nimport { native } from "%s/lib/bun/file-safety.ts";\nnative.fstatat(openSync("/", "r"), "tmp");\n' \
+    "$PROJECT_ROOT" >"$check"
+  if ! loaded="$("$PROJECT_ROOT/lib/bun/run" run "$check" 2>&1)"; then
+    problems+="native file-safety cache を使えません（$TREFLEBONBON_FILE_SAFETY_DIR）: $(grep -m1 '^error:' <<<"$loaded")"$'\n'
+    problems+="  保存先を変える場合は、準備時と Bats 実行時に同じ TREFLEBONBON_FILE_SAFETY_DIR を export します。"$'\n'
   fi
   for tool in nix bash cat git codex gh bwrap bun unshare ip setpriv; do
     path="$(command -v "$tool")" && path="$(readlink -f "$path")" || path="見つかりません"
