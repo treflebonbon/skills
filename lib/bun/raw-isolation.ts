@@ -251,8 +251,6 @@ export async function runIsolated(
   const paths = Object.fromEntries(
     isolationTools.map((name) => [name, toolOutput(nixExecutable(name))]),
   );
-  const python = executable("python3");
-  if (python?.startsWith(nixStore + sep)) paths.python3 = toolOutput(python);
   for (const [name, selected] of Object.entries(runtime?.mcp_tools ?? {})) {
     const physical = realpathSync(selected);
     if (!physical.startsWith(nixStore + sep))

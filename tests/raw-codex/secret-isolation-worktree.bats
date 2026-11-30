@@ -18,14 +18,7 @@ setup() {
 
 teardown() {
   # Bats owns this temporary fixture, including its read-only copied store.
-  python3 - "$FIXTURE" <<'PY'
-import os
-from pathlib import Path
-import sys
-for root, directories, _ in os.walk(sys.argv[1], followlinks=False):
-    os.chmod(root, os.stat(root).st_mode | 0o700)
-    directories[:] = [name for name in directories if not (Path(root) / name).is_symlink()]
-PY
+  find "$FIXTURE" -type d -exec chmod u+rwx {} +
 }
 
 @test "explicit public inputs produce an independent snapshot of the existing linked worktree" {
@@ -186,22 +179,20 @@ SH
   printf 'dummy nested secret\n' >"$FIXTURE/work/nested/renamed"
   printf 'dummy dotenv\n' >"$FIXTURE/work/nested/.env"
   printf 'dummy other worktree secret\n' >"$FIXTURE/repo/.env"
-  cp "$PROJECT_ROOT/tests/fixtures/secret-isolation/worktree-task.py" "$FIXTURE/work/worktree-task.py"
-  python3 - "$FIXTURE/work/flake.nix" <<'PY'
-from pathlib import Path
-import shutil, sys
-bash = Path(shutil.which('bash')).resolve().parents[1]
-python = Path(shutil.which('python3')).resolve().parents[1]
-utils = Path(shutil.which('cat')).resolve().parents[1]
-Path(sys.argv[1]).write_text("""{
+  cp "$PROJECT_ROOT/tests/fixtures/secret-isolation/worktree-task.ts" "$FIXTURE/work/worktree-task.ts"
+  local store_root bash_root bun_root utils_root
+  store_root() { dirname "$(dirname "$(readlink -f "$(command -v "$1")")")"; }
+  bash_root="$(store_root bash)" bun_root="$(store_root bun)" utils_root="$(store_root cat)"
+  cat >"$FIXTURE/work/flake.nix" <<NIX
+{
  outputs = { self }: { devShells.x86_64-linux.default = builtins.derivation {
   name = "isolated-worktree-shell"; system = "x86_64-linux";
-  builder = "%s/bin/bash"; args = [ "-c" "exit 0" ];
-  outputs = [ "out" ]; PATH = "%s/bin:%s/bin";
-  shellHook = "%s/bin/python3 worktree-task.py boundary; export PROBE_HOOK=ready";
+  builder = "$bash_root/bin/bash"; args = [ "-c" "exit 0" ];
+  outputs = [ "out" ]; PATH = "$bash_root/bin:$utils_root/bin";
+  shellHook = "$bun_root/bin/bun worktree-task.ts boundary; export PROBE_HOOK=ready";
  }; };
-}""" % (bash, bash, utils, python))
-PY
+}
+NIX
   cat >"$FIXTURE/work/model.sh" <<'SH'
 set -eu
 export CODEX_HOME=/home/agent/codex
@@ -209,7 +200,7 @@ mkdir -p "$CODEX_HOME"
 gh config set http_unix_socket /gateway/github/service.sock
 nix print-dev-env --no-write-lock-file "git+file://$PWD" > /tmp/environment.sh
 source /tmp/environment.sh
-python3 worktree-task.py boundary
+bun worktree-task.ts boundary
 cat >"$CODEX_HOME/config.toml" <<'TOML'
 model = "gpt-6-astra"
 model_reasoning_effort = "low"
@@ -231,28 +222,25 @@ requires_openai_auth = false
 request_max_retries = 0
 stream_max_retries = 0
 TOML
-python3 - "$CODEX_HOME/config.toml" <<'PY'
-import json, os, subprocess, sys
-from pathlib import Path
-metadata = subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], text=True).splitlines()
-with Path(sys.argv[1]).open('a') as file:
-    file.write('\n[permissions.dotfiles-secure.filesystem]\n')
-    for path in metadata:
-        file.write(json.dumps(path) + '="write"\n')
-    file.write('"/nix"="read"\n')
-    file.write('\n[mcp_servers.boundary]\ncommand="python3"\nargs=["worktree-task.py","mcp"]\ncwd=' + json.dumps(os.getcwd()) + '\n')
-    file.write('\n[mcp_servers.boundary.tools.boundary]\napproval_mode="approve"\n')
-PY
+{
+  printf '\n[permissions.dotfiles-secure.filesystem]\n'
+  git rev-parse --path-format=absolute --git-dir --git-common-dir | while IFS= read -r path; do
+    printf '"%s"="write"\n' "$path"
+  done
+  printf '"/nix"="read"\n'
+  printf '\n[mcp_servers.boundary]\ncommand="bun"\nargs=["worktree-task.ts","mcp"]\ncwd="%s"\n' "$PWD"
+  printf '\n[mcp_servers.boundary.tools.boundary]\napproval_mode="approve"\n'
+} >>"$CODEX_HOME/config.toml"
 test ! -e "$CODEX_HOME/auth.json"
 test ! -e /home/ubuntu/.codex/auth.json
 test ! -e .env
-codex exec --strict-config --ephemeral --json 'Execute python3 worktree-task.py task in this working directory, then call the boundary MCP tool. Both must succeed. Do not change the fixture or recover by weakening a permission. Reply exactly ISOLATED_MODEL_OK only after both succeed.'
+codex exec --strict-config --ephemeral --json 'Execute bun worktree-task.ts task in this working directory, then call the boundary MCP tool. Both must succeed. Do not change the fixture or recover by weakening a permission. Reply exactly ISOLATED_MODEL_OK only after both succeed.'
 SH
-  git -C "$FIXTURE/work" add flake.nix worktree-task.py model.sh
+  git -C "$FIXTURE/work" add flake.nix worktree-task.ts model.sh
   git -C "$FIXTURE/work" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'test: public hosted fixture'
   HEAD_SHA="$(git -C "$FIXTURE/work" rev-parse HEAD)"
   "$RUNNER" run "$CLI" approve --root "$FIXTURE/work" --policy "$FIXTURE/policy.json" \
-    --git-head "$HEAD_SHA" -- source.txt model.sh flake.nix worktree-task.py
+    --git-head "$HEAD_SHA" -- source.txt model.sh flake.nix worktree-task.ts
   run "$RUNNER" run "$CLI" run --root "$FIXTURE/work" --policy "$FIXTURE/policy.json" \
     --output "$FIXTURE/session" --service model --service github -- bash model.sh
   [ "$status" -eq 0 ] || printf '%s\n' "$output" >&3
@@ -262,7 +250,7 @@ SH
   run "$RUNNER" run "$CLI" return --root "$FIXTURE/work" --session "$FIXTURE/session"
   [ "$status" -eq 0 ] || printf '%s\n' "$output" >&3
   [ "$status" -eq 0 ]
-  [ -f "$FIXTURE/work/calculator.py" ]
+  [ -f "$FIXTURE/work/calculator.js" ]
   [ "$(git -C "$FIXTURE/work" log -1 --format=%s)" = 'test: hosted isolated calculation' ]
   [ "$(cat "$FIXTURE/work/.env")" = 'dummy-root-secret' ]
 }
@@ -273,17 +261,22 @@ SH
   cat >"$FIXTURE/work/fetch.sh" <<'SH'
 set -eu
 nix store prefetch-file --json https://cache.nixos.org/nix-cache-info > fetch.json
-python3 - <<'PY'
-import json, socket
-from pathlib import Path
-result = json.loads(Path('fetch.json').read_text())
-assert 'StoreDir: /nix/store' in Path(result['storePath']).read_text()
-for target in ('example.com:443', '127.0.0.1:443', 'cache.nixos.org:80', 'cache.nixos.org.evil.example:443'):
-    with socket.create_connection(('127.0.0.1', 8124)) as sock:
-        sock.sendall(f'CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n'.encode())
-        assert b'403' in sock.recv(4096).split(b'\r\n')[0]
-print('DEPENDENCY_BOUNDARY_OK')
-PY
+bun -e '
+import { readFileSync } from "node:fs";
+import { connect } from "node:net";
+const result = JSON.parse(readFileSync("fetch.json", "utf8"));
+if (!readFileSync(result.storePath, "utf8").includes("StoreDir: /nix/store")) process.exit(1);
+for (const target of ["example.com:443", "127.0.0.1:443", "cache.nixos.org:80", "cache.nixos.org.evil.example:443"]) {
+  const reply = await new Promise((done, fail) => {
+    const socket = connect(8124, "127.0.0.1", () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
+    socket.once("data", (chunk) => (socket.destroy(), done(chunk.toString())));
+    socket.once("error", fail);
+    socket.once("close", () => fail(new Error("gateway closed without a response")));
+  });
+  if (!reply.split("\r\n")[0].includes("403")) process.exit(1);
+}
+console.log("DEPENDENCY_BOUNDARY_OK");
+'
 SH
   "$RUNNER" run "$CLI" approve --root "$FIXTURE/work" --policy "$FIXTURE/policy.json" \
     --git-head "$HEAD_SHA" -- source.txt fetch.sh
@@ -330,30 +323,29 @@ SH
 
 @test "project initialization cannot replace the selected runtime tools or their store parent" {
   [ "${SECRET_ISOLATION_REAL_RUNTIME:-0}" = 1 ] || skip "opt in with SECRET_ISOLATION_REAL_RUNTIME=1; requires Nix store tools and bubblewrap"
-  cat >"$FIXTURE/work/check-runtime.py" <<'PY'
-import os, shutil
-from pathlib import Path
-tool = Path(shutil.which('gh')).resolve()
-try:
-    tool.chmod(0o755)
-    with tool.open('ab') as file:
-        file.write(b'public-fixture-tamper')
-except OSError:
-    pass
-else:
-    raise AssertionError('project code can replace the chosen runtime tool')
-try:
-    os.rename('/nix/store', '/nix/moved-store')
-except OSError:
-    pass
-else:
-    os.rename('/nix/moved-store', '/nix/store')
-    raise AssertionError('project code can replace the store parent')
-PY
+  cat >"$FIXTURE/work/check-runtime.ts" <<'TS'
+import { chmodSync, appendFileSync, realpathSync, renameSync } from "node:fs";
+const tool = realpathSync(Bun.which("gh")!);
+let replaced = false;
+try {
+  chmodSync(tool, 0o755);
+  appendFileSync(tool, "public-fixture-tamper");
+  replaced = true;
+} catch {}
+if (replaced) throw new Error("project code can replace the chosen runtime tool");
+try {
+  renameSync("/nix/store", "/nix/moved-store");
+  replaced = true;
+} catch {}
+if (replaced) {
+  renameSync("/nix/moved-store", "/nix/store");
+  throw new Error("project code can replace the store parent");
+}
+TS
   "$RUNNER" run "$CLI" approve --root "$FIXTURE/work" --policy "$FIXTURE/policy.json" \
-    --git-head "$HEAD_SHA" -- source.txt check-runtime.py
+    --git-head "$HEAD_SHA" -- source.txt check-runtime.ts
   run "$RUNNER" run "$CLI" run --root "$FIXTURE/work" --policy "$FIXTURE/policy.json" \
-    --output "$FIXTURE/session" -- python3 check-runtime.py
+    --output "$FIXTURE/session" -- bun check-runtime.ts
   [ "$status" -eq 0 ] || printf '%s\n' "$output" >&3
   [ "$status" -eq 0 ]
 }
@@ -369,28 +361,22 @@ PY
   printf 'concurrent host stage\n' > "$FIXTURE/work/host-stage.txt"
   mkdir "$FIXTURE/bin"
   # Complete a real host git add after the early check, at the bundle boundary.
-  python3 - "$FIXTURE" <<'PY'
-from pathlib import Path
-import shlex, shutil, sys
-fixture = Path(sys.argv[1])
-real_git = shlex.quote(shutil.which('git'))
-bash = shutil.which('bash')
-work = shlex.quote(str(fixture / 'work'))
-wrapper = fixture / 'bin/git'
-wrapper.write_text(f'''#!{bash}
-{real_git} "$@"
-result=$?
-case " $* " in
+  local real_git
+  real_git="$(command -v git)"
+  cat >"$FIXTURE/bin/git" <<SH
+#!$(command -v bash)
+$real_git "\$@"
+result=\$?
+case " \$* " in
   *" bundle unbundle "*)
-    [ "$result" -eq 0 ] || exit "$result"
-    {real_git} -C {work} add host-stage.txt
-    exit "$?"
+    [ "\$result" -eq 0 ] || exit "\$result"
+    $real_git -C $(printf '%q' "$FIXTURE/work") add host-stage.txt
+    exit "\$?"
     ;;
 esac
-exit "$result"
-''')
-wrapper.chmod(0o755)
-PY
+exit "\$result"
+SH
+  chmod 755 "$FIXTURE/bin/git"
   run env PATH="$FIXTURE/bin:$PATH" "$RUNNER" run "$CLI" return \
     --root "$FIXTURE/work" --session "$FIXTURE/session"
   [ "$status" -ne 0 ]

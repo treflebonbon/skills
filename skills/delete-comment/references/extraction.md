@@ -23,21 +23,16 @@ rule:
 
 結果の行番号は 0 始まりなので、表示用に 1 を足す。
 
-コメント抽出の後、同じ blob を対応する grammar で構文診断する。Tree-sitter のルートノードの `hasError`（Python では `has_error`）で、`ERROR` ノードとパーサーが挿入した欠落トークンの両方を検出できる。
-
-Python の `tree-sitter-language-pack` が利用できる場合の例。末尾の引数は `.ts` なら `typescript`、`.tsx` なら `tsx` を使う。
+コメント抽出の後、同じ blob を同じ grammar の `kind: ERROR` ルールで構文診断する。`ERROR` ノードが 1 件でも出れば構文エラーのあるファイルとして扱う。パーサーが欠落トークンだけを挿入し `ERROR` ノードを作らない構文エラーは、このルールでは検出できないので、出力が 0 件でも構文が正しいとは断定せず、未確認範囲に含める。
 
 ```sh
-python3 - "$blob" typescript <<'PY'
-import subprocess
-import sys
-from tree_sitter_language_pack import get_parser
-
-blob, grammar = sys.argv[1:]
-source = subprocess.check_output(["git", "cat-file", "blob", blob])
-tree = get_parser(grammar).parse(source)
-print(tree.root_node.has_error)
-PY
+git cat-file blob "$blob" | ast-grep scan --stdin --json=stream --inline-rules '
+id: syntax-error
+language: TypeScript
+severity: hint
+rule:
+  kind: ERROR
+'
 ```
 
 構文エラーが見つかったファイルや診断できなかったファイルは、検出済み件数（0 件を含む）と未確認範囲を示し、ファイル全体の件数は未確定とする。

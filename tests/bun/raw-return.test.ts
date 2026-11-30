@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -20,9 +21,6 @@ import { Repository } from "../../lib/bun/git-context.ts";
 import { returnRawResult } from "../../lib/bun/raw-return.ts";
 import { prepareRawWorktree } from "../../lib/bun/raw-worktree.ts";
 
-const legacyRevision = "2296bea803251eb76a077f21e0602d89059acb32";
-let legacyRoot: string;
-let legacy: string;
 const realGit = Bun.which("git")!;
 const gitEnv = {
   PATH: process.env.PATH,
@@ -41,7 +39,7 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync(realGit, args, { cwd, env: gitEnv, encoding: "utf8" }).trimEnd();
 }
 
-function fixture(base: string, executablePath: string, original: string) {
+function fixture(base: string, original: string) {
   const host = join(base, "host");
   const work = join(base, "work");
   const isolated = join(base, "isolated");
@@ -49,16 +47,6 @@ function fixture(base: string, executablePath: string, original: string) {
   const session = join(base, "session");
   const result = join(session, "result");
   const snapshot = join(session, "root", work);
-  const python = (operation: string, ...args: string[]) =>
-    spawnSync("python3", ["-B", legacy, operation, "--root", work, ...args], {
-      env: { ...gitEnv, PATH: operation === "return" ? executablePath : gitEnv.PATH },
-      encoding: "utf8",
-    });
-  function prepare(operation: string, ...args: string[]) {
-    const completed = python(operation, ...args);
-    expect(completed.stderr).toBe("");
-    expect(completed.status).toBe(0);
-  }
 
   git(base, "init", "-q", "--initial-branch=main", host);
   writeFileSync(join(host, "source.txt"), original);
@@ -77,8 +65,35 @@ function fixture(base: string, executablePath: string, original: string) {
   git(host, "worktree", "add", "-qb", "task", work);
   const before = git(work, "rev-parse", "HEAD");
   const beforeIndex = git(work, "write-tree");
-  prepare("approve", "--policy", policy, "--git-head", before, "source.txt", "remove.txt");
-  prepare("prepare", "--policy", policy, "--output", session);
+  const repo = Repository.discover(work, { linkedOnly: true });
+  const files = Object.fromEntries(
+    ["source.txt", "remove.txt"].map((name) => [
+      name,
+      {
+        sha256: createHash("sha256")
+          .update(readFileSync(join(work, name)))
+          .digest("hex"),
+        executable: false,
+      },
+    ]),
+  );
+  writeFileSync(
+    policy,
+    JSON.stringify(
+      {
+        version: 1,
+        root: work,
+        repository: repo.identity(),
+        git_head: before,
+        index_tree: beforeIndex,
+        files,
+      },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+  prepareRawWorktree(repo, policy, session);
 
   // The snapshot has absolute Git pointers for the namespace, so generate its export separately.
   git(base, "clone", "-q", "--no-local", host, isolated);
@@ -123,7 +138,6 @@ function fixture(base: string, executablePath: string, original: string) {
   }
 
   const exported = exportResult();
-  const repo = Repository.discover(work, { linkedOnly: true });
   return {
     base,
     work,
@@ -137,31 +151,21 @@ function fixture(base: string, executablePath: string, original: string) {
     beforeIndex,
     exported,
     exportResult,
-    python,
   };
 }
 
 type Fixture = ReturnType<typeof fixture>;
-type Implementation = "python" | "bun";
-
-async function compare(
-  run: (input: Fixture, implementation: Implementation) => Promise<void>,
-  original = "original\n",
-) {
+async function withFixture(run: (input: Fixture) => Promise<void>, original = "original\n") {
   const base = mkdtempSync("/tmp/codex/raw-return-test.");
   const path = process.env.PATH!;
   const umask = process.umask(0o022);
   try {
-    for (const implementation of ["python", "bun"] as const) {
-      const directory = join(base, implementation);
-      mkdirSync(directory, { mode: 0o700 });
-      const bin = join(directory, "bin");
-      mkdirSync(bin);
-      const executablePath = `${bin}:${path}`;
-      const input = fixture(directory, executablePath, original);
-      process.env.PATH = executablePath;
-      await run(input, implementation);
-    }
+    const directory = join(base, "bun");
+    mkdirSync(directory, { mode: 0o700 });
+    const bin = join(directory, "bin");
+    mkdirSync(bin);
+    process.env.PATH = `${bin}:${path}`;
+    await run(fixture(directory, original));
   } finally {
     process.umask(umask);
     process.env.PATH = path;
@@ -169,8 +173,7 @@ async function compare(
   }
 }
 
-async function runReturn(input: Fixture, implementation: Implementation) {
-  if (implementation === "python") return input.python("return", "--session", input.session);
+async function runReturn(input: Fixture) {
   try {
     const head = await returnRawResult(input.repo, input.session);
     return {
@@ -183,12 +186,7 @@ async function runReturn(input: Fixture, implementation: Implementation) {
   }
 }
 
-async function rejectReturn(
-  input: Fixture,
-  implementation: Implementation,
-  reason: RegExp,
-  snapshotAfter = input.snapshot,
-) {
+async function rejectReturn(input: Fixture, reason: RegExp, snapshotAfter = input.snapshot) {
   const retained = [
     input.policy,
     join(input.session, "session.json"),
@@ -199,17 +197,16 @@ async function rejectReturn(
   ];
   const before = retained.map((path) => readFileSync(path));
   const source = readFileSync(join(input.snapshot, "source.txt"));
-  const returned = await runReturn(input, implementation);
+  const returned = await runReturn(input);
   expect(returned.stderr).toMatch(reason);
   expect(returned.status).toBe(1);
   expect(returned.stdout).toBe("");
   expect(retained.map((path) => readFileSync(path))).toEqual(before);
   expect(readFileSync(join(snapshotAfter, "source.txt"))).toEqual(source);
-  if (implementation === "bun")
-    expect(readdirSync(input.session).filter((path) => path.startsWith("return-"))).toEqual([]);
+  expect(readdirSync(input.session).filter((path) => path.startsWith("return-"))).toEqual([]);
 }
 
-// Run a fixture operation at a plumbing call observed by both implementations.
+// Run a fixture operation at a plumbing call.
 function runBeforeGit(input: Fixture, command: string, change: string[]) {
   const literal = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   writeFileSync(
@@ -229,26 +226,10 @@ exec ${literal(realGit)} "$@"
 }
 
 describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== "1")(
-  "raw result return matches the legacy Python host",
+  "raw result return",
   () => {
-    beforeAll(() => {
-      legacyRoot = mkdtempSync("/tmp/codex/raw-return-legacy.");
-      const archive = execFileSync(realGit, [
-        "-C",
-        resolve(import.meta.dir, "../.."),
-        "archive",
-        legacyRevision,
-        "share/codex-isolation",
-        "lib/python",
-      ]);
-      execFileSync("tar", ["-xf", "-", "-C", legacyRoot], { input: archive });
-      legacy = join(legacyRoot, "share/codex-isolation/secret-isolation-worktree.py");
-    });
-    afterAll(() => {
-      if (legacyRoot) rmSync(legacyRoot, { recursive: true, force: true });
-    });
     test("returns the commit, staged tree, ordinary files and next approval", async () => {
-      await compare(async (input, implementation) => {
+      await withFixture(async (input) => {
         const { policy, work, exported } = input;
         mkdirSync(join(input.session, "return-existing"));
         const linkedEntries = git(
@@ -259,7 +240,7 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
           "existing-link",
           "existing-gitlink",
         );
-        const returned = await runReturn(input, implementation);
+        const returned = await runReturn(input);
         expect(returned.stderr).toBe("");
         expect(returned.status).toBe(0);
         expect(returned.stdout).toBe(
@@ -292,16 +273,14 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
           executable: true,
         });
         expect(statSync(policy).mode & 0o777).toBe(0o600);
-        if (implementation === "bun")
-          expect(readdirSync(input.session).filter((path) => path.startsWith("return-"))).toEqual([
-            "return-existing",
-          ]);
+        expect(readdirSync(input.session).filter((path) => path.startsWith("return-"))).toEqual([
+          "return-existing",
+        ]);
       });
     });
 
     test("Bun prepare writes private session metadata under a shared umask", async () => {
-      await compare(async (input, implementation) => {
-        if (implementation !== "bun") return;
+      await withFixture(async (input) => {
         const output = join(input.base, "shared-umask-session");
         const umask = process.umask(0o002);
         try {
@@ -313,8 +292,8 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
       });
     });
 
-    test("preserves legacy policy fields and raw filename bytes and omits empty deny mount targets", async () => {
-      await compare(async (input, implementation) => {
+    test("preserves policy fields and raw filename bytes and omits empty deny mount targets", async () => {
+      await withFixture(async (input) => {
         const { policy, session, work, result, snapshot } = input;
         const name = Buffer.from([0x66, 0xff]);
         const filename = (directory: string) => Buffer.concat([Buffer.from(directory + "/"), name]);
@@ -333,7 +312,7 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
             JSON.stringify(record).replace('"fixture integer"', "9223372036854775813"),
           );
         }
-        const returned = await runReturn(input, implementation);
+        const returned = await runReturn(input);
         expect(returned.stderr).toBe("");
         expect(returned.status).toBe(0);
         expect(readFileSync(filename(work), "utf8")).toBe("raw name\n");
@@ -359,7 +338,7 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
       "session identity",
       "index lock",
     ] as const)("rejects %s and preserves recoverable output", async (kind) => {
-      await compare(async (input, implementation) => {
+      await withFixture(async (input) => {
         const { before, beforeIndex, policy, repo, work, snapshot, isolated, session } = input;
         const hostFile = join(work, "source.txt");
         const original = readFileSync(hostFile, "utf8");
@@ -381,12 +360,12 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
           case "host symlink":
             mkdirSync(join(input.base, "other"));
             symlinkSync(join(input.base, "other"), join(work, "tools"));
-            reason = implementation === "python" ? /crosses a host link/ : /ENOTDIR/;
+            reason = /ENOTDIR/;
             break;
           case "snapshot symlink":
             unlinkSync(join(snapshot, "untracked.txt"));
             symlinkSync(hostFile, join(snapshot, "untracked.txt"));
-            reason = implementation === "python" ? /Too many levels of symbolic links/ : /ELOOP/;
+            reason = /ELOOP/;
             break;
           case "tree symlink":
             symlinkSync("source.txt", join(isolated, "linked"));
@@ -416,10 +395,10 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
           }
           case "index lock":
             writeFileSync(lock, "another writer\n");
-            reason = implementation === "python" ? /Git write-tree failed/ : /EEXIST: openat/;
+            reason = /EEXIST: openat/;
             break;
         }
-        await rejectReturn(input, implementation, reason);
+        await rejectReturn(input, reason);
         if (kind === "index lock") {
           expect(readFileSync(lock, "utf8")).toBe("another writer\n");
           unlinkSync(lock);
@@ -440,7 +419,7 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
     });
 
     test("rejects a ref that changed just before transaction prepare", async () => {
-      await compare(async (input, implementation) => {
+      await withFixture(async (input) => {
         const { before, beforeIndex, work } = input;
         const racedHead = git(
           work,
@@ -460,7 +439,7 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
           racedHead,
           before,
         ]);
-        await rejectReturn(input, implementation, /host ref changed/);
+        await rejectReturn(input, /host ref changed/);
         expect(readFileSync(join(input.base, "writer-ran"), "utf8")).toBe("ran\n");
         expect(git(work, "rev-parse", "HEAD")).toBe(racedHead);
         expect(git(work, "write-tree")).toBe(beforeIndex);
@@ -470,11 +449,11 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
     });
 
     test("rejects an index updated just before locking", async () => {
-      await compare(async (input, implementation) => {
+      await withFixture(async (input) => {
         const { before, work } = input;
         writeFileSync(join(work, "race.txt"), "parallel staging\n");
         runBeforeGit(input, "read-tree", [realGit, "-C", work, "add", "race.txt"]);
-        await rejectReturn(input, implementation, /host index changed/);
+        await rejectReturn(input, /host index changed/);
         expect(readFileSync(join(input.base, "writer-ran"), "utf8")).toBe("ran\n");
         expect(git(work, "rev-parse", "HEAD")).toBe(before);
         expect(git(work, "show", ":race.txt")).toBe("parallel staging");
@@ -486,16 +465,12 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
     test.skipIf(process.getuid?.() === 0)(
       "keeps the snapshot and bundle when file installation stops partway through",
       async () => {
-        await compare(async (input, implementation) => {
+        await withFixture(async (input) => {
           const { before, beforeIndex, work } = input;
           const directory = join(work, "tools");
           mkdirSync(directory, { mode: 0o500 });
           try {
-            await rejectReturn(
-              input,
-              implementation,
-              implementation === "python" ? /Permission denied/ : /EACCES: openat/,
-            );
+            await rejectReturn(input, /EACCES: openat/);
             expect(git(work, "rev-parse", "HEAD")).toBe(before);
             expect(git(work, "write-tree")).toBe(beforeIndex);
             expect(readFileSync(join(work, "source.txt"), "utf8")).toBe("unstaged\n");
@@ -510,31 +485,23 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
     );
 
     test.each(["public approval", "group-writable file"] as const)(
-      "rejects a %s under the TypeScript owner and mode checks",
+      "rejects a %s under the owner and mode checks",
       async (kind) => {
-        await compare(async (input, implementation) => {
+        await withFixture(async (input) => {
           const { work, policy, before, beforeIndex } = input;
           const hostFile = join(work, "source.txt");
           const isPolicy = kind === "public approval";
           const file = isPolicy ? policy : hostFile;
           const mode = isPolicy ? 0o644 : 0o664;
           chmodSync(file, mode);
-          if (implementation === "python") {
-            const returned = await runReturn(input, implementation);
-            expect(returned.stderr).toBe("");
-            expect(returned.status).toBe(0);
-            expect(statSync(file).mode & 0o777).toBe(isPolicy ? 0o600 : 0o644);
-          } else {
-            await rejectReturn(
-              input,
-              implementation,
-              isPolicy ? /input approval must be private/ : /protected from other writers/,
-            );
-            expect(git(work, "rev-parse", "HEAD")).toBe(before);
-            expect(git(work, "write-tree")).toBe(beforeIndex);
-            expect(readFileSync(hostFile, "utf8")).toBe("original\n");
-            expect(statSync(file).mode & 0o777).toBe(mode);
-          }
+          await rejectReturn(
+            input,
+            isPolicy ? /input approval must be private/ : /protected from other writers/,
+          );
+          expect(git(work, "rev-parse", "HEAD")).toBe(before);
+          expect(git(work, "write-tree")).toBe(beforeIndex);
+          expect(readFileSync(hostFile, "utf8")).toBe("original\n");
+          expect(statSync(file).mode & 0o777).toBe(mode);
         });
       },
     );
@@ -544,7 +511,7 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
       async () => {
         const foreign = "/proc/sys/kernel/ostype";
         const original = readFileSync(foreign, "utf8");
-        await compare(async (input, implementation) => {
+        await withFixture(async (input) => {
           const { work, snapshot, base, session, policy, before, beforeIndex } = input;
           const hostFile = join(work, "source.txt");
           writeFileSync(join(snapshot, "source.txt"), original);
@@ -563,10 +530,13 @@ try {
 }
 `,
           );
-          const command =
-            implementation === "python"
-              ? ["python3", "-B", legacy, "return", "--root", work, "--session", session]
-              : [resolve(import.meta.dir, "../../lib/bun/run"), "run", entry, work, session];
+          const command = [
+            resolve(import.meta.dir, "../../lib/bun/run"),
+            "run",
+            entry,
+            work,
+            session,
+          ];
           // Bind a public regular file of the same content only within this fixture's namespace.
           const returned = spawnSync(
             "bwrap",
@@ -596,44 +566,29 @@ try {
             ],
             { encoding: "utf8", timeout: 10_000 },
           );
-          if (implementation === "python") {
-            expect(returned.stderr).toBe("");
-            expect(returned.status).toBe(0);
-            expect(git(work, "rev-parse", "HEAD")).toBe(input.exported.head);
-          } else {
-            expect(returned.stderr).toMatch(/must be owned by the current user/);
-            expect(returned.status).toBe(1);
-            expect(git(work, "rev-parse", "HEAD")).toBe(before);
-            expect(git(work, "write-tree")).toBe(beforeIndex);
-            expect(readFileSync(policy)).toEqual(saved);
-          }
+          expect(returned.stderr).toMatch(/must be owned by the current user/);
+          expect(returned.status).toBe(1);
+          expect(git(work, "rev-parse", "HEAD")).toBe(before);
+          expect(git(work, "write-tree")).toBe(beforeIndex);
+          expect(readFileSync(policy)).toEqual(saved);
           expect(readFileSync(hostFile, "utf8")).toBe(original);
         }, original);
       },
     );
 
-    test("the TypeScript return treats an absent snapshot as a failed export", async () => {
-      await compare(async (input, implementation) => {
+    test("an absent snapshot is treated as a failed export", async () => {
+      await withFixture(async (input) => {
         const retained = input.snapshot + "-retained";
         renameSync(input.snapshot, retained);
-        if (implementation === "python") {
-          expect((await runReturn(input, implementation)).status).toBe(0);
-          expect(existsSync(join(input.work, "source.txt"))).toBe(false);
-        } else {
-          await rejectReturn(
-            { ...input, snapshot: retained },
-            implementation,
-            /result worktree snapshot is missing/,
-          );
-          expect(git(input.work, "rev-parse", "HEAD")).toBe(input.before);
-          expect(git(input.work, "write-tree")).toBe(input.beforeIndex);
-          expect(readFileSync(join(input.work, "source.txt"), "utf8")).toBe("original\n");
-        }
+        await rejectReturn({ ...input, snapshot: retained }, /result worktree snapshot is missing/);
+        expect(git(input.work, "rev-parse", "HEAD")).toBe(input.before);
+        expect(git(input.work, "write-tree")).toBe(input.beforeIndex);
+        expect(readFileSync(join(input.work, "source.txt"), "utf8")).toBe("original\n");
       });
     });
 
     test.each(["move", "replace"])("rejects a snapshot %s before publication", async (kind) => {
-      await compare(async (input, implementation) => {
+      await withFixture(async (input) => {
         const { base, snapshot, work, before, beforeIndex } = input;
         const retained = snapshot + "-retained";
         const change =
@@ -641,21 +596,10 @@ try {
             ? ["mv", "--", snapshot, retained]
             : ["sh", "-ec", 'mv -- "$1" "$2" && mkdir -- "$1"', "_", snapshot, retained];
         runBeforeGit(input, kind === "replace" ? "merge-base" : "read-tree", change);
-        if (implementation === "python") {
-          expect((await runReturn(input, implementation)).status).toBe(0);
-          expect(git(work, "rev-parse", "HEAD")).toBe(input.exported.head);
-          if (kind === "replace") expect(existsSync(join(work, "source.txt"))).toBe(false);
-        } else {
-          await rejectReturn(
-            input,
-            implementation,
-            /result worktree snapshot (?:is missing|changed)/,
-            retained,
-          );
-          expect(git(work, "rev-parse", "HEAD")).toBe(before);
-          expect(git(work, "write-tree")).toBe(beforeIndex);
-          expect(readFileSync(join(work, "source.txt"), "utf8")).toBe("original\n");
-        }
+        await rejectReturn(input, /result worktree snapshot (?:is missing|changed)/, retained);
+        expect(git(work, "rev-parse", "HEAD")).toBe(before);
+        expect(git(work, "write-tree")).toBe(beforeIndex);
+        expect(readFileSync(join(work, "source.txt"), "utf8")).toBe("original\n");
         expect(readFileSync(join(base, "writer-ran"), "utf8")).toBe("ran\n");
       });
     });

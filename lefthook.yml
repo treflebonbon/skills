@@ -19,8 +19,6 @@ pre-commit:
         - "tests/cli/git-push-topic.bats"
         - ".editorconfig"
         - "package.json"
-    - name: docstrings
-      run: npm run --silent report:docstrings
     - name: gitleaks
       run: gitleaks protect --staged -v
     # workflow の SHA 固定を先に直し、その結果を lint する（dotfiles と同じ順序）。
@@ -45,7 +43,7 @@ pre-push:
   jobs:
     - name: tests
       # hook が設定する GIT_DIR と GIT_PREFIX は、テストの fixture の Git を実 repo へ向けてしまう。
-      run: unset GIT_DIR GIT_PREFIX; npm run typecheck && npm run test:bun && npm run test:python && bats tests/*.bats tests/cli/*.bats
+      run: unset GIT_DIR GIT_PREFIX; npm run typecheck && npm run test:bun && npm run test:macos-python && bats tests/*.bats tests/cli/*.bats
 
 commit-msg:
   jobs:

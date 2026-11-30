@@ -22,7 +22,7 @@ validator は manifest の受理、mock/fixture は指定分岐の挙動、公�
 
 ## 再実行する品質入口
 
-開発依存として Node.js 20.19+、npm、Python 3、Bun 1.4.4+、Bats Core 1.x、`jq` を用意します。TypeScript evidence の Bats は `npm test` と pre-push で実行され、Bun 1.4.4 以上を必要とします。旧版の拒否も確認する場合は、`TYPESCRIPT_EVIDENCE_OLD_BUN` に Bun 1.2.14 の実行ファイルの絶対パスを指定します。`npm run lint:sh` には `shfmt` と `shellcheck` も要ります。
+開発依存として Node.js 20.19+、npm、Bun 1.4.4+（macOS は旧 reviewer と `test:macos-python` のため Python 3 も必要。ADR 0007）、Bats Core 1.x、`jq` を用意します。TypeScript evidence の Bats は `npm test` と pre-push で実行され、Bun 1.4.4 以上を必要とします。旧版の拒否も確認する場合は、`TYPESCRIPT_EVIDENCE_OLD_BUN` に Bun 1.2.14 の実行ファイルの絶対パスを指定します。`npm run lint:sh` には `shfmt` と `shellcheck` も要ります。
 `linux-process-proof.test.ts` の通常 `run` 監査fixtureは、Linuxかつ `/usr/bin/journalctl` が存在する環境で実行します。
 
 `main` 向け PR では、`CI` workflow が `opened`・`synchronize`・`reopened` でコードを検査します。`PR タイトル` workflow は、この3イベントと `edited` で `conventional-commits` を実行します。タイトル・本文の編集ではコード CI を再実行せず、workflow ごとに concurrency group を分けるため、実行中のコード CI も取り消しません。
@@ -96,9 +96,9 @@ TypeScript の入力登録では、GitHub policy ファイルを物理パスで�
 
 #45 が利用する隔離内の資産は `lib/bun/devshell-environment.ts`、その依存 `git-context.ts`・`cli-path.ts`・`coordination-json.ts`・`strict-json.ts`、および Bun の共用起動に必要な `run`・`bunfig.toml`・`tsconfig.json` です。準備前に呼び出し元の `PATH` で `env` を探し、shellHook の後に `env -0` で環境を取得します。Nix の coreutils への symlink が見つかった場合はそのパスを使い、`argv[0]` で `env` が選ばれるようにします。UTF-8 でない環境の bytes は旧ダンプと同じ surrogate escape で返るため、launcher へ渡す側で元の bytes に戻して検証します。ホスト側の起動と結果返却も同じ TypeScript runtime に接続しています。 [隔離内の切り替え #45](https://github.com/treflebonbon/skills/issues/45) [host の切り替え #48](https://github.com/treflebonbon/skills/issues/48)
 
-#47 の `returnRawResult(repo, session)` は、旧 Python の admission・snapshot 記録を読み、書き戻した HEAD を返します。比較 fixture は `2296bea803251eb76a077f21e0602d89059acb32` と同じ旧 `return` を、別々の一時 linked worktree で実行します。Git の ref と index、ファイルの bytes と mode、更新した入力記録、競合時やファイル設置失敗時に残る snapshot と bundle を比較します。途中の I/O 障害では先行するファイル操作が残り得ます。公開入口からも同じ返却処理を使います。利用側 flake と外部 caller の手順は raw Codex の利用手順を参照します。 [利用手順](raw-codex-isolation.md#利用側-flake-の更新) [結果返却 #47](https://github.com/treflebonbon/skills/issues/47) [host の切り替え #48](https://github.com/treflebonbon/skills/issues/48)
+#47 の `returnRawResult(repo, session)` は、旧 Python の admission・snapshot 記録を読み、書き戻した HEAD を返します。一時 linked worktree で `returnRawResult` を実行し、Git の ref と index、ファイルの bytes と mode、更新した入力記録、競合時やファイル設置失敗時に残る snapshot と bundle を固定した期待値と照合します（旧 `2296bea803251eb76a077f21e0602d89059acb32` の `return` との実行比較は撤去済み）。途中の I/O 障害では先行するファイル操作が残り得ます。公開入口からも同じ返却処理を使います。利用側 flake と外部 caller の手順は raw Codex の利用手順を参照します。 [利用手順](raw-codex-isolation.md#利用側-flake-の更新) [結果返却 #47](https://github.com/treflebonbon/skills/issues/47) [host の切り替え #48](https://github.com/treflebonbon/skills/issues/48)
 
-旧版との opt-in 比較には記録した Git revision を含む履歴、`tar`、Linux／WSL2、Git、Python 3、Bun 1.4.4 以上と、#44 と同じ Node-API header・C compiler を使います。TypeScript は本人所有の private な session・入力記録を要求し、他ユーザー所有、グループまたはその他のユーザーが書込み可能なファイル、set-id・sticky bit、symlink を拒否します。snapshot の作業ディレクトリが欠けているか、読み取り開始後に移動・差し替えられた場合は返却を中止します。空の deny mount target は既存の返却と同様に対象から外します。Git bundle の検査に使った一時リポジトリは処理の終了時に片付けます。
+この opt-in 検査（`RAW_RETURN_TEST=1`）には Linux／WSL2、Git、Bun 1.4.4 以上と、#44 と同じ Node-API header・C compiler を使います。旧 Python 実装との比較は撤去し、旧実装で確認した期待値は Bun 版の assertion に固定しています。TypeScript は本人所有の private な session・入力記録を要求し、他ユーザー所有、グループまたはその他のユーザーが書込み可能なファイル、set-id・sticky bit、symlink を拒否します。snapshot の作業ディレクトリが欠けているか、読み取り開始後に移動・差し替えられた場合は返却を中止します。空の deny mount target は既存の返却と同様に対象から外します。Git bundle の検査に使った一時リポジトリは処理の終了時に片付けます。
 
 `prepare` は `session.json` を mode `0600` で作成します。以前の umask でグループ書込みが付いた記録を使う場合は、セッションを使うプロセスを停止し、物理パス上のセッションディレクトリが本人所有の mode `0700`、`session.json` が本人所有のリンク数1の通常ファイルであることを確認します。そのファイルだけを `chmod 600` で直してから返却を再試行します。
 
@@ -120,7 +120,7 @@ package／一般 skill の契約、TypeScript evidence ドライバーと dogfoo
 
 他のシェルファイルは対象外です。そのうち次の Bats 4 ファイルは、`.editorconfig` の `indent_size = 2` で `shfmt -l` に差分が出ることを確認しました。対象へ足すときは、先に整形を揃えます。`devshell-env`、`isolated-github`、`raw-codex-integration`、`secret-isolation-worktree`。他の対象外のファイルは、差分の有無を確認していません。
 
-`npm test` は Bun CLI の型検査・`tests/bun/` の Bun suite、Python の unittest discovery、dogfood / domain-modeling-studio / WSL2 browser package の Node suite、`pr-screenshots` のコメント添付・Dogfood・WSL2 browser package・raw Codex の Bats fixture、および公開 `tests/*.bats` と `tests/cli/*.bats` を実行します。通常 suite は実 browser suite を起動しません。`npm run test:plugin-cli` は3 CLI すべてを要求する install smoke test で、モデルを呼ぶ実 session の証拠にはなりません。
+`npm test` は Bun CLI の型検査・`tests/bun/` の Bun suite、macOS だけで実行する旧 Python reviewer の unittest（`npm run test:macos-python`、ADR 0007。#156 で撤去）、dogfood / domain-modeling-studio / WSL2 browser package の Node suite、`pr-screenshots` のコメント添付・Dogfood・WSL2 browser package・raw Codex の Bats fixture、および公開 `tests/*.bats` と `tests/cli/*.bats` を実行します。通常 suite は実 browser suite を起動しません。`npm run test:plugin-cli` は3 CLI すべてを要求する install smoke test で、モデルを呼ぶ実 session の証拠にはなりません。
 
 raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#必要な環境)を満たすホストで実行します。実行前に次の 3 点を用意します。fixture は raw 入口を分離した `HOME` で起動しますが、native cache の場所は `HOME` を差し替える前にホストの値（`TREFLEBONBON_FILE_SAFETY_DIR`、`XDG_CACHE_HOME`、`~/.cache` の順）で決めて引き継ぎます。前提が欠けている場合は、fixture が不足している項目と準備方法を表示して失敗します。skip による成功扱いにはしません。
 
@@ -225,23 +225,6 @@ done
 
 実施日・レビュー担当者の立場（職種のみ。個人名は書かない）・使った版（`public` / `internal`）・端末とブラウザ・回答の要点と迷った箇所・見つかった指摘と、反映したか未反映の理由。
 
-## 変更した Python 関数の docstring 診断
-
-`npm run report:docstrings` は、比較元の commit とステージ済みの内容（index）を比べ、構文が変わった Python 関数の docstring 有無を JSON で表示します。JSON だけを取得するときは `--silent` を使います。
-
-```sh
-npm run --silent report:docstrings
-npm run --silent report:docstrings -- --base origin/main
-```
-
-既定の比較元は `HEAD` です。`--base REF` は指定した commit 自体と index を比較し、merge-base を自動計算しません。作業ツリーの未ステージ変更は含めず、ソースを実行したりファイルや index を変更したりしません。Git hook の `GIT_INDEX_FILE` は、現在の worktree の Git dir 内にある通常ファイルだけを受け付けます。これにより部分 commit 用の index も診断できます。
-
-対象は `.py` と、一般的な Python / PyPy の shebang を持つ拡張子なしのファイルです。関数名はクラス・入れ子の所属を含め、`path`・`name`・`line`・`has_docstring` を列挙します。`head` と `base` は完全な SHA、`source` は `index`、`missing_docstrings` は docstring が空または存在しない関数の件数です。コメント・整形だけの変更や完全削除した関数は列挙しません。入れ子関数の変更は、それを含む関数の構文変更としても表示されます。
-
-shebang の認識は Python / PyPy の直接指定（例: `#!/usr/bin/python3`）、`env python3`、`env -S python3 ...` の形に限ります。`env -S -u PYTHONPATH python3` のように Python の前に別のオプションが入る拡張子なしファイルは対象外です。`.py` は shebang に関係なく対象になります。
-
-docstring の不足は診断だけなので終了コード0です。比較元不明・Git の管理情報不正・対象 Python の構文不正など、診断できない場合は非0で終了します。この診断は説明の要否や品質を判断せず、CodeRabbit の複雑度・coverage の計算も再現しません。結果を見て、説明が必要な関数を人または実装者が判断します。
-
 ## 実セッションの opt-in 検査
 
 Bash・Bun 1.4.4+ と Linux、macOS、WSL2 の通常認証済み CLI で、導入済み plugin の新規セッションを検査します。先に各 CLI の管理画面・一覧と導入確認の記録で、受入対象の source SHA・version・payload hash と導入内容の一致、および実際に読み込まれる plugin root の絶対パスを確認してください。この入口は plugin の導入や更新、認証値の取得・複製を行いません。実行前後の配布物不変性と品質 suite は、上の独立した境界で確認します。
@@ -290,15 +273,14 @@ release PR を作るには、リポジトリ設定「Allow GitHub Actions to cre
 
 hook は `lefthook.yml` が定義し、`lefthook install` で入ります。hook は共有の Git dir に入るため、同じ repo の全 worktree に効きます。`shfmt`、`shellcheck`、`gitleaks`、`cog`、Bats は devShell が提供します。
 
-| hook       | job                    | 内容                                                                                                                                                                                                                                                                                                                                                                                        |
-| ---------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pre-commit | `format`               | `npm run format:check`。oxfmt が無ければ `npm ci --prefix development` を促して失敗します。新しい clone や worktree では先に導入します。                                                                                                                                                                                                                                                    |
-| pre-commit | `shell`                | `npm run lint:sh`。`bin/**`、`lib/bun/run`、`tests/cli/git-push-topic.bats`、`.editorconfig`、`package.json` を変更したときだけ動きます。                                                                                                                                                                                                                                                   |
-| pre-commit | `docstrings`           | `npm run --silent report:docstrings`。変更した Python 関数の docstring 有無を JSON で表示します。説明不足だけでは止めず、比較元不明・構文不正など診断不能の場合は失敗します。                                                                                                                                                                                                               |
-| pre-commit | `workflows`            | `.github/workflows/*.{yaml,yml}` を変更したときだけ、`pinact`（action の SHA 固定）、`actionlint`、`ghalint` を順に実行します。                                                                                                                                                                                                                                                             |
-| pre-commit | `gitleaks`             | staged の変更に秘密情報がないことを確認します。                                                                                                                                                                                                                                                                                                                                             |
-| pre-push   | `tests`                | `npm run typecheck`・`npm run test:bun`・`npm run test:python` と公開 Bats（`tests/*.bats` と `tests/cli/*.bats`）。実測で約 2 分半です。raw Codex・browser・Node の suite は含みません（前節の sandbox 依存の失敗を避けるためです）。全 suite は `npm test` で別に実行します。hook が設定する `GIT_DIR` と `GIT_PREFIX` は、テストの fixture の Git が実 repo を向くため外して実行します。 |
-| commit-msg | `conventional-commits` | `cog verify` で Conventional Commits を確認します。merge commit は対象外です。                                                                                                                                                                                                                                                                                                              |
+| hook       | job                    | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| pre-commit | `format`               | `npm run format:check`。oxfmt が無ければ `npm ci --prefix development` を促して失敗します。新しい clone や worktree では先に導入します。                                                                                                                                                                                                                                                                                             |
+| pre-commit | `shell`                | `npm run lint:sh`。`bin/**`、`lib/bun/run`、`tests/cli/git-push-topic.bats`、`.editorconfig`、`package.json` を変更したときだけ動きます。                                                                                                                                                                                                                                                                                            |
+| pre-commit | `workflows`            | `.github/workflows/*.{yaml,yml}` を変更したときだけ、`pinact`（action の SHA 固定）、`actionlint`、`ghalint` を順に実行します。                                                                                                                                                                                                                                                                                                      |
+| pre-commit | `gitleaks`             | staged の変更に秘密情報がないことを確認します。                                                                                                                                                                                                                                                                                                                                                                                      |
+| pre-push   | `tests`                | `npm run typecheck`・`npm run test:bun`・`npm run test:macos-python`（darwin 以外では何も実行しません） と公開 Bats（`tests/*.bats` と `tests/cli/*.bats`）。実測で約 2 分半です。raw Codex・browser・Node の suite は含みません（前節の sandbox 依存の失敗を避けるためです）。全 suite は `npm test` で別に実行します。hook が設定する `GIT_DIR` と `GIT_PREFIX` は、テストの fixture の Git が実 repo を向くため外して実行します。 |
+| commit-msg | `conventional-commits` | `cog verify` で Conventional Commits を確認します。merge commit は対象外です。                                                                                                                                                                                                                                                                                                                                                       |
 
 ## 以前の version 0.1.0 の記録
 

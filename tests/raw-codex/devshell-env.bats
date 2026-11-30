@@ -8,7 +8,6 @@ teardown() { raw_cleanup; }
 setup() {
   PROJECT_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   CLI="$PROJECT_ROOT/bin/devshell-env"
-  export CODEX_CONFIG_READER_FIXTURE="$PROJECT_ROOT/tests/helpers/codex-config-reader.py"
   FIXTURE="$BATS_TEST_TMPDIR/fixture"
   mkdir -p "$FIXTURE/bin" "$FIXTURE/home"
   ADAPTER="$FIXTURE/bin/codex-worktree"
@@ -370,9 +369,9 @@ SH
   raw_fixture
   cat > "$RAW_BASE/work/task.sh" <<'SH'
 set -eu
-printf 'def add(a, b): return a + b\n' > calculator.py
-python3 -c 'from calculator import add; assert add(2,3) == 5'
-git add calculator.py
+printf 'export const add = (a: number, b: number) => a + b;\n' > calculator.ts
+bun -e 'import { add } from "./calculator.ts"; if (add(2, 3) !== 5) process.exit(1)'
+git add calculator.ts
 git commit -qm 'test: raw isolated calculation'
 git rev-parse HEAD
 SH
@@ -383,7 +382,7 @@ SH
   head="$(git -C "$RAW_BASE/work" rev-parse HEAD)"
   [[ "$output" == *"$head"* ]]
   [ "$(git -C "$RAW_BASE/work" log -1 --format=%s)" = 'test: raw isolated calculation' ]
-  [ -f "$RAW_BASE/work/calculator.py" ]
+  [ -f "$RAW_BASE/work/calculator.ts" ]
 }
 
 @test "host with-env uses the prepared launcher and execs the command in the entry PID" {

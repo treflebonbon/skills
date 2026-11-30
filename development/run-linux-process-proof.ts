@@ -26,7 +26,6 @@ const proofTools = [
   "setpriv",
   "bun",
   "sudo",
-  "python3",
   "git",
   "bash",
 ];
