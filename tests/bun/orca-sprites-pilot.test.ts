@@ -80,7 +80,8 @@ describe("sprite fixture", () => {
   });
 });
 
-describe("orca sprites pilot", () => {
+// sprites-wsl.sh は WSL（Linux）専用で flock を使うため、macOS では実行しない（skip は成功の証拠にしない）。
+describe.skipIf(process.platform !== "linux")("orca sprites pilot", () => {
   let dir: string, config: string, log: string, env: Record<string, string>;
 
   beforeEach(() => {
