@@ -23,7 +23,7 @@
 | #29 の受入条件 | 状態 | 証拠・残り |
 | --- | --- | --- |
 | 通常利用・開発・検証から Python 実行依存が解消 | **受入済み（macOS 実測は CI 待ち）** | #159 は #162、macOS の旧 reviewer は #156 で撤去 |
-| 先行実証 5 境界の記録 | 受入済み（#33 ほか） | `docs/bun-*-proof.md`。macOS 分は #156（ADR 0008）|
+| 先行実証 5 境界の記録 | 受入済み（#33 ほか） | 起動・namespace・process/lock・Nix runtime は `docs/bun-*-proof.md`。macOS 分は #156（ADR 0008）。ファイル操作（#32）の記録 `docs/bun-file-safety-proof.md` と専用テストは peer 撤去（#97、`7a56da1`）で削除済みで、tree にはない。評価は `f3f9a67`（#55）で確認できる。製品の `lib/bun/file-safety.ts` について、tree に残るのは native module の cache 準備を検査する `tests/bun/raw-file-safety-cache.test.ts` で、ファイル操作の安全性そのものを検査する専用テストは残っていない |
 
 | 公開 CLI の互換性 | 受入済み | 各 `docs/bun-*-proof.md` と `*-python.json` corpus。macOS の reviewer は旧 Python のまま |
 | 比較用 corpus と旧記録の検査 | 受入済み | `tests/fixtures/*-python.json`。旧 Python との実行比較は撤去し固定 assertion に置換（同等性は corpus 側の証拠に依存） |
