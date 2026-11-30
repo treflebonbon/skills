@@ -37,9 +37,32 @@ WSL2 の実行には Nix 2.34.6、bubblewrap 0.12.0、Bun 1.4.4 を使用しま�
 
 既存の raw から実 caller を使う #45 の受入では、argv、TTY、signal、cleanup、closure と実行体の対応を確認します。利用側 flake の変更は #45 の引継ぎ情報です。 [#45](https://github.com/treflebonbon/skills/issues/45)
 
+## Python supervisor の置換（#159）
+
+実証の supervisor から Python の実行を除きました。supervisor 本体は Bun の `tests/fixtures/raw-launcher-proof.ts` で、Bun だけでは行えない観測（flock、setsid、signal の ignore と mask、pidfd）はテスト専用の static な C 観測 fixture `tests/fixtures/raw-launcher-proof-observer.c` に集めました。ビルドは `nix/raw-launcher-proof-observer.nix` の別 derivation（`pkgsStatic`）で、製品の `raw-codex-launcher` の derivation、`sourceSha256`、manifest は変えていません。観測用 C は [ADR 0002](adr/0002-native-exec-and-perl-flock.md) の「launcher 以外の新規 native helper は未採用」の対象外です。製品に入らず、既存の `tests/fixtures/*.c` と同じテスト専用 fixture だからです。ADR は変更しません。pidfd を `/proc` の polling に落とさず、旧契約の検査も落としていません。
+
+観測用の実行体は worktree の承認済みファイルとして隔離内へ渡します。隔離内の closure は既存の tool と launcher だけで、`python3` は入りません。supervisor は `python3` を起動できないことと PATH 上に存在しないことを検査し、結果を `python3Unavailable` に出力します。
+
+| 検査項目                                                              | 移植前（Python）                                      | 移植後                                                                                                                                   |
+| --------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| flock の取得と保持                                                    | supervisor が `fcntl.flock` で取得して保持            | Bun が開いた FD の open file description に C の `lock` が `flock` を取得。Bun が FD を保持。target の `flock` は同じ description で成功 |
+| lock が他の description に対して保持されている                        | なし                                                  | target が `/proc/self/fd` を開き直して `LOCK_NB` が `EWOULDBLOCK` で失敗することを確認（追加。`lockHeld`）                               |
+| lock の FD identity                                                   | target が `fstat` で照合                              | C の target が dev と ino を記録し、Bun が自身の FD と照合                                                                               |
+| SIGUSR1 の SIG_IGN と SIGUSR2 の block mask の継承                    | supervisor が自身に設定し、Python target が観測       | C の `inherit` が設定して launcher へ `exec`。C の target が `sigaction` と `sigprocmask` で観測                                         |
+| TTY の identity と PID                                                | `pty.openpty` の slave と照合。PID は launcher の PID | Bun の `terminal` で pty を作り、`inherit` が `exec` 前の stdin／stdout の identity を記録して target と照合。PID は `exec` 後も同一     |
+| 終了通知（pidfd）                                                     | `os.pidfd_open`、`pidfd_send_signal`、`select.poll`   | C の `kill-wait` が同じ syscall と単調時計で測る。5 秒以内に終了しなければ失敗                                                           |
+| 離脱した準備子孫（setsid、SIGTERM の無視、起動確認）                  | Python が `setsid` と `SIG_IGN`                       | C の `descendant` が実施。Bun が `/proc` で sid と `SigIgn` を確認                                                                       |
+| target が準備中に起動していない、PID namespace が不変、capability が0 | Python が `/proc` で確認                              | Bun が `/proc` で確認                                                                                                                    |
+
+観測用 C は `tests/fixtures/raw-launcher-proof-observer.c` の `inherit` で SIGUSR1 の ignore を外す変異を入れると、`signalIgnore` が false になりテストが失敗することを確認しました。
+
+### 現ソースの launcher での実行結果
+
+WSL2 x86_64、`6.18.58.1-microsoft-standard-WSL2`、Nix 2.34.6、Bun 1.4.4 で、現ソース（`sourceSha256` が `3c403afac9563e7257802d6e4533455dbc3fa97d4e7e3b7b1cac88bb57f5dc7d`）から `nix build` した launcher（`490dw44nlkbzklg0jj9i6drl9m2zp01b-raw-codex-launcher-1`）で、opt-in テスト3件が通過しました。失敗とスキップは0件です。PID namespace が成立し、全 capability が0で、SIGKILL 送信直前から離脱した準備子孫の終了を観測するまで約0.83 ms でした。target は未起動で、正常系は入口と同じ PID で終了37でした。この変更の前は、隔離内に `python3` がなく同じテストが失敗していました。
+
 ## 再実行
 
-上記の手順で launcher を事前ビルドし、既存の raw tools と Bun 1.4.4 以上を Nix store から選択します。対象 worktree の保護された検証入口から次を実行し、Nixpkgs の pin と出力を保存します。`launcher` にはビルドで得た store path を指定します。 [raw tools の一覧](raw-codex-isolation.md#必要な環境)
+上記の手順で launcher を事前ビルドし、既存の raw tools と Bun 1.4.4 以上を Nix store から選択します。対象 worktree の保護された検証入口から次を実行し、Nixpkgs の pin と出力を保存します。`launcher` にはビルドで得た store path、`observer` には `pkgs.pkgsStatic.callPackage nix/raw-launcher-proof-observer.nix { }` のビルド結果を指定します。`RAW_LAUNCHER_PROOF` を指定して観測用の実行体がない場合は、スキップせず失敗します。 [raw tools の一覧](raw-codex-isolation.md#必要な環境)
 
 ```sh
 set -eu
@@ -49,7 +72,7 @@ nix --version
 bwrap --version
 bun --version
 cat "${launcher:?launcher の store path を指定してください}/share/raw-codex-launcher/manifest.json"
-RAW_LAUNCHER_PROOF="$launcher" lib/bun/run test tests/bun/raw-nix-launcher.test.ts
+RAW_LAUNCHER_PROOF="$launcher" RAW_LAUNCHER_PROOF_OBSERVER="${observer:?観測用の static 実行体を指定してください}/bin/raw-launcher-proof-observer" lib/bun/run test tests/bun/raw-nix-launcher.test.ts
 ```
 
 測定では `SIGTERM` を無視する離脱子が起動したことを確認してから、launcher だけに `SIGKILL` を送ります。opt-in 実行で適合方式を得られない場合、fixture は失敗します。通常 Linux arm64 の受入は、既存の raw 隔離が動作する arm64 CPU 上の実機または VM で、この opt-in テスト3件をすべて実行して判定します。 [必要範囲と実行環境](bun-namespace-proof.md#追加実証の受入条件)

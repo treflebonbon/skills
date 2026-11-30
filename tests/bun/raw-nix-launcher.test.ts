@@ -17,6 +17,8 @@ import { selectRawLauncher } from "../../lib/bun/raw-nix-launcher.ts";
 const root = resolve(import.meta.dir, "../..");
 const fixtures = join(root, "tests/fixtures");
 const selected = process.env.RAW_LAUNCHER_PROOF;
+// The static observer is built separately; selecting a launcher without it must fail, not skip.
+const observer = process.env.RAW_LAUNCHER_PROOF_OBSERVER;
 const source = createHash("sha256")
   .update(
     ["bun-exec-pid-namespace.c", "bun-exec-launcher.c"]
@@ -44,6 +46,7 @@ test.skipIf(!selected)(
   "launcher-only SIGKILL ends preparation under real raw isolation",
   () => {
     const launcher = selectRawLauncher(selected!, source);
+    if (!observer) throw new Error("RAW_LAUNCHER_PROOF_OBSERVER must name the static observer");
     const base = mkdtempSync(join(tmpdir(), "raw-launcher-proof-"));
     try {
       const ca = join(base, "unused-ca");
@@ -66,7 +69,8 @@ test.skipIf(!selected)(
       const files = {
         entry: join(fixtures, "bun-exec-entry.sh"),
         "prepare.ts": join(fixtures, "bun-raw-launcher-prepare.ts"),
-        "supervise.py": join(fixtures, "raw-launcher-proof.py"),
+        "supervise.ts": join(fixtures, "raw-launcher-proof.ts"),
+        observer,
         ...Object.fromEntries(
           ["run", "bunfig.toml", "tsconfig.json"].map((name) => [
             name,
@@ -99,7 +103,7 @@ test.skipIf(!selected)(
         "flake.nix",
         ...Object.keys(files),
       ]);
-      execFileSync(
+      const output = execFileSync(
         runner,
         [
           "run",
@@ -116,19 +120,29 @@ test.skipIf(!selected)(
           "--launcher-source",
           source,
           "--",
-          "python3",
-          "-I",
-          "-B",
-          join(work, "supervise.py"),
+          join(work, "run"),
+          "run",
+          join(work, "supervise.ts"),
           launcher.executable,
+          join(work, "observer"),
         ],
-        { timeout: 360_000 },
+        { encoding: "utf8", timeout: 360_000 },
       );
+      // A missing or malformed report is a failure; the supervisor asserts every check itself.
+      const report = JSON.parse(output.trim().split("\n").pop()!);
+      expect(report).toMatchObject({
+        containment: expect.any(String),
+        targetAfterKill: false,
+        normalTargetExit: 37,
+        namespaceUnchanged: true,
+        lockHeld: true,
+        python3Unavailable: true,
+      });
 
       const copied = join(base, "altered-store");
-      const output = join(copied, basename(launcher.package));
-      cpSync(launcher.package, output, { recursive: true });
-      const executable = join(output, "bin/raw-codex-launcher");
+      const altered = join(copied, basename(launcher.package));
+      cpSync(launcher.package, altered, { recursive: true });
+      const executable = join(altered, "bin/raw-codex-launcher");
       const closure = [launcher.package];
       launcher.verifyCopy(copied, closure);
       chmodSync(executable, 0o755);
