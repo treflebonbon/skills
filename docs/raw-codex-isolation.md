@@ -30,7 +30,7 @@ skills の source を完全なコミット SHA に固定し、配布先と同じ
 
 ### dotfiles 側の切り替え
 
-1. `private_dot_local/bin/executable_devshell-env` の `codex`／`admit` と、グローバル `codex-worktree` は固定版 plugin の実行ファイルを選ぶため、公開入口のパスを引き継げます。保持済み session の `return` を dotfiles の入口から使う場合は、同じ転送対象に `return` を追加します。汎用 `devshell-env` は固定版から `treflebonbon_skills.devshell_environment` を直接 import しています。pin の更新前に、汎用側の trust、`with-env`、Claude 用の準備・hook を新しい実装へ接続し、既存の dotenv 契約を確認します。退役検証の `.chezmoitemplates/local-skills-legacy.py` も同じ旧 Python module の存在を確認するため、固定版の新しい依存を検査するよう更新します。検証には `tests/claude-devshell-env.bats` と `tests/legacy-skills-retirement.bats` を使います。
+1. `private_dot_local/bin/executable_devshell-env` の `codex`／`admit` と、グローバル `codex-worktree` は固定版 plugin の実行ファイルを選ぶため、公開入口のパスを引き継げます。保持済み session の `return` を dotfiles の入口から使う場合は、同じ転送対象に `return` を追加します。旧版の汎用 `devshell-env` が固定版から Python module `treflebonbon_skills.devshell_environment` を import していた場合、その module は #149 で撤去済みです（TypeScript 版は `lib/bun/devshell-environment.ts`）。pin の更新前に、dotfiles 側に旧 module の import と、その存在を確認する検査（`.chezmoitemplates/local-skills-legacy.py`）が残っていないかを確認し、残っていれば新しい実装と依存の検査へ更新します。あわせて汎用側の trust、`with-env`、Claude 用の準備・hook を新しい実装へ接続し、既存の dotenv 契約を確認します。dotfiles 側の現状はこの repo からは確認していません（未確認）。検証には dotfiles 側の `tests/claude-devshell-env.bats` と `tests/legacy-skills-retirement.bats` を使います。
 2. 利用側 flake でホストの Bun・Perl と Nix ツールを用意し、導入する版と同じ source から隔離用 launcher をビルドします。固定版の source で file-safety cache と、ホストの process 置換を使う場合の launcher cache を明示準備します。 [利用側での pin と launcher の準備](raw-codex-host-launcher.md#48-への引き継ぎ)
 3. 上記を揃えた版に `private_dot_config/nix-devshell/skills-plugin.json` の pin を更新し、通常の plugin 同期後に `sync-skills-plugin --verify-only` で照合します。公開入口と固定版の dispatch を dotfiles 側の raw fixture で確認します。
 

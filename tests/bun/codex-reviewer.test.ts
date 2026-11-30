@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -25,7 +25,10 @@ type Case = (typeof corpus.cases)[keyof typeof corpus.cases] & {
 
 const root = resolve(import.meta.dir, "../..");
 const utf8 = new TextDecoder("utf-8", { fatal: true });
-const product = ["namespace", "cgroup"].includes(process.env.RAW_HOST_LAUNCHER_CONTAINMENT ?? "");
+// macOS は終了方式を選ばない。常に準備子の process group（ADR 0008）。
+const product =
+  process.platform === "darwin" ||
+  ["namespace", "cgroup"].includes(process.env.RAW_HOST_LAUNCHER_CONTAINMENT ?? "");
 const directories: string[] = [];
 afterAll(() => {
   for (const directory of directories) rmSync(directory, { recursive: true, force: true });
@@ -108,7 +111,7 @@ function fixture(item: Case, name: string, { codex = true } = {}) {
       join(tools, "bash"),
       [
         "-c",
-        'mapfile -d "" args < "$0"; printf "%s" "$$" > "$CAPTURE.entry"; exec "$@" "${args[@]}"',
+        'args=(); while IFS= read -r -d "" argument; do args+=("$argument"); done < "$0"; printf "%s" "$$" > "$CAPTURE.entry"; exec "$@" "${args[@]}"',
         argumentsFile,
         ...command,
       ],
@@ -162,60 +165,53 @@ function expectRejected(
   else expect(stderr).toStartWith("codex-reviewer: ");
 }
 
-// Bun 経路は Linux／WSL2 専用。macOS は Python 経路（tests/cli/test_codex_reviewer.py）を使う。
-describe.skipIf(process.platform !== "linux")(
-  "旧 Python corpus と同じ argv・grant・拒否を準備する",
-  () => {
-    for (const [name, item] of Object.entries(corpus.cases) as [string, Case][]) {
-      test(name, () => {
-        const { base, tools, run } = fixture(item, name, { codex: name !== "codexMissing" });
-        const result = run([
-          join(root, "lib/bun/run"),
-          "run",
-          join(root, "lib/bun/codex-reviewer.ts"),
-        ]);
-        if (!item.argv) {
-          expectRejected(result, item, base);
-          expect(result.stdout.length).toBe(0);
-          return;
-        }
-        expect(String(result.stderr)).toBe("");
-        expect(result.status).toBe(0);
-        const parsed = frame(result.stdout);
-        expect(parsed.magic).toBe("exec-proof-v1");
-        expect(parsed.mode).toBe("reviewer");
-        expect(parsed.executable).toBe(join(tools, "codex"));
-        expect(parsed.length).toBe(parsed.expectedLength);
-        expect(parsed.argv[0].toString()).toBe("codex");
-        expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(item.argv);
-        expect(parsed.removed.sort()).toEqual(["GIT_DIR", "GIT_WORK_TREE"]);
-        expect(parsed.changed).toBe(0);
-        expect(item.gitEnvironment).toEqual([]);
-      });
-    }
-  },
-);
-
-test.skipIf(process.platform !== "linux")(
-  "Linux で launcher が未準備なら Python に戻らず準備手順を案内して停止する",
-  () => {
-    const item = corpus.cases.linked as Case;
-    const { base, capture, run } = fixture(item, "linked");
-    const result = run([join(root, "bin/codex-reviewer")], {
-      PATH: `${join(base, "bin")}:/usr/bin:/bin`,
-      XDG_CACHE_HOME: join(base, "cache"),
+describe("旧 Python corpus と同じ argv・grant・拒否を準備する", () => {
+  for (const [name, item] of Object.entries(corpus.cases) as [string, Case][]) {
+    test(name, () => {
+      const { base, tools, run } = fixture(item, name, { codex: name !== "codexMissing" });
+      const result = run([
+        join(root, "lib/bun/run"),
+        "run",
+        join(root, "lib/bun/codex-reviewer.ts"),
+      ]);
+      if (!item.argv) {
+        expectRejected(result, item, base);
+        expect(result.stdout.length).toBe(0);
+        return;
+      }
+      expect(String(result.stderr)).toBe("");
+      expect(result.status).toBe(0);
+      const parsed = frame(result.stdout);
+      expect(parsed.magic).toBe("exec-proof-v1");
+      expect(parsed.mode).toBe("reviewer");
+      expect(parsed.executable).toBe(join(tools, "codex"));
+      expect(parsed.length).toBe(parsed.expectedLength);
+      expect(parsed.argv[0].toString()).toBe("codex");
+      expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(item.argv);
+      expect(parsed.removed.sort()).toEqual(["GIT_DIR", "GIT_WORK_TREE"]);
+      expect(parsed.changed).toBe(0);
+      expect(item.gitEnvironment).toEqual([]);
     });
-    expect(result.status).toBe(1);
-    expect(String(result.stderr)).toContain("prepare-codex-launcher");
-    expect(existsSync(`${capture}.argv`)).toBe(false);
-    expect(existsSync(`${capture}.python`)).toBe(false);
-  },
-);
+  }
+});
+
+test("launcher が未準備なら Python に戻らず準備手順を案内して停止する", () => {
+  const item = corpus.cases.linked as Case;
+  const { base, capture, run } = fixture(item, "linked");
+  const result = run([join(root, "bin/codex-reviewer")], {
+    PATH: `${join(base, "bin")}:/usr/bin:/bin`,
+    XDG_CACHE_HOME: join(base, "cache"),
+  });
+  expect(result.status).toBe(1);
+  expect(String(result.stderr)).toContain("prepare-codex-launcher");
+  expect(existsSync(`${capture}.argv`)).toBe(false);
+  expect(existsSync(`${capture}.python`)).toBe(false);
+});
 
 describe.skipIf(!product)("準備済み launcher を通した公開入口", () => {
   let cache: string;
   beforeAll(() => {
-    cache = mkdtempSync(join(tmpdir(), "skills-codex-reviewer-cache."));
+    cache = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-reviewer-cache.")));
     directories.push(cache);
     const prepared = spawnSync(join(root, "bin/prepare-codex-launcher"), {
       env: { ...process.env, XDG_CACHE_HOME: cache },
@@ -253,5 +249,134 @@ describe.skipIf(!product)("準備済み launcher を通した公開入口", () =
     const { base, capture, item, result } = launch("boundary12");
     expectRejected(result, item, base, { launcher: true });
     expect(existsSync(`${capture}.argv`)).toBe(false);
+  });
+
+  test("大きな argv（約 500KB）も frame を通して codex へ欠落なく渡る", () => {
+    const item = {
+      ...corpus.cases.linked,
+      arguments: ["--model=x", ...Array.from({ length: 500 }, () => "a".repeat(1000))],
+    } as unknown as Case;
+    const context = fixture(item, "linked");
+    const result = context.run([join(root, "bin/codex-reviewer")], {
+      PATH: `${context.tools}:${process.env.PATH}`,
+      XDG_CACHE_HOME: cache,
+    });
+    expect(result.status, String(result.stderr)).toBe(0);
+    const argv = readFileSync(`${context.capture}.argv`).toString().split("\0").slice(0, -1);
+    expect(argv.slice(-501)).toEqual([
+      "--model=x",
+      ...Array.from({ length: 500 }, () => "a".repeat(1000)),
+    ]);
+  });
+
+  test("5秒を超える準備の後も PID・PPID・PGID・env を保って target を起動する", async () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-slow.")));
+    directories.push(base);
+    const capture = join(base, "target.out");
+    const prepare = join(base, "prepare.ts");
+    writeFileSync(
+      prepare,
+      [
+        `import { writeExecFrame } from ${JSON.stringify(join(root, "lib/bun/raw-exec-frame.ts"))};`,
+        "await Bun.sleep(5200);",
+        'writeExecFrame(["sh", "-c", \'printf "%s %s %s %s\\\\n" "$$" "$PPID" "$(ps -o pgid= -p $$ | tr -d " ")" "$SLOW_SENTINEL" > "$1"\', "sh", process.env.SLOW_CAPTURE!]);',
+      ].join("\n"),
+    );
+    const started = performance.now();
+    const launcher = spawn(join(root, "bin/codex-launcher"), [prepare], {
+      env: { ...process.env, XDG_CACHE_HOME: cache, SLOW_CAPTURE: capture, SLOW_SENTINEL: "kept" },
+      stdio: "ignore",
+    });
+    const code = await new Promise((done) => launcher.on("exit", done));
+    expect(performance.now() - started).toBeGreaterThan(5000);
+    expect(code).toBe(0);
+    const group = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)])
+      .stdout.toString()
+      .trim();
+    expect(readFileSync(capture, "utf8").trim()).toBe(
+      `${launcher.pid} ${process.pid} ${group} kept`,
+    );
+  }, 20000);
+
+  // macOS は準備子の process group までを保証する（ADR 0008）。Linux の離脱子孫の5秒テストは raw-host-launcher.test.ts。
+  describe.skipIf(process.platform !== "darwin")("準備子の process group の終了", () => {
+    function start() {
+      const base = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-group.")));
+      directories.push(base);
+      const pidFile = join(base, "sleeper.pid");
+      const prepare = join(base, "prepare.ts");
+      writeFileSync(
+        prepare,
+        [
+          'import { spawn } from "node:child_process";',
+          'import { writeFileSync } from "node:fs";',
+          'const child = spawn("sleep", ["60"], { stdio: "ignore" });',
+          "writeFileSync(process.env.SLEEPER_PID_FILE!, String(child.pid));",
+          "setInterval(() => {}, 1000);",
+        ].join("\n"),
+      );
+      const launcher = spawn(join(root, "bin/codex-launcher"), [prepare], {
+        env: { ...process.env, XDG_CACHE_HOME: cache, SLEEPER_PID_FILE: pidFile },
+        stdio: "ignore",
+      });
+      return { launcher, pidFile };
+    }
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    async function sleeperPid(pidFile: string) {
+      for (let attempt = 0; attempt < 100 && !existsSync(pidFile); attempt++) await Bun.sleep(100);
+      expect(existsSync(pidFile), "準備子が起動しない").toBe(true);
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const text = readFileSync(pidFile, "utf8");
+        if (text) return Number(text);
+        await Bun.sleep(20);
+      }
+      throw new Error("pid file が空");
+    }
+    async function expectGroupGone(pid: number) {
+      const started = performance.now();
+      while (alive(pid) && performance.now() - started < 5000) await Bun.sleep(20);
+      expect(alive(pid), "5秒以内に準備 group が終了しない").toBe(false);
+    }
+
+    test("並行した prepare はすべて成功し、同じ完成した cache を返す", async () => {
+      const fresh = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-concurrent.")));
+      directories.push(fresh);
+      const runs = Array.from(
+        { length: 4 },
+        () =>
+          new Promise<{ code: number | null; out: string }>((done) => {
+            const child = spawn(join(root, "bin/prepare-codex-launcher"), {
+              env: { ...process.env, XDG_CACHE_HOME: fresh },
+            });
+            let out = "";
+            child.stdout.on("data", (chunk) => (out += chunk));
+            child.on("exit", (code) => done({ code, out: out.trim() }));
+          }),
+      );
+      const results = await Promise.all(runs);
+      expect(results.map((r) => r.code)).toEqual([0, 0, 0, 0]);
+      expect(new Set(results.map((r) => r.out)).size).toBe(1);
+    }, 60000);
+
+    test("launcher が SIGINT を受けると準備子の group を終了する", async () => {
+      const { launcher, pidFile } = start();
+      const pid = await sleeperPid(pidFile);
+      launcher.kill("SIGINT");
+      await expectGroupGone(pid);
+    });
+
+    test("launcher だけが SIGKILL されても guardian が準備子の group を終了する", async () => {
+      const { launcher, pidFile } = start();
+      const pid = await sleeperPid(pidFile);
+      launcher.kill("SIGKILL");
+      await expectGroupGone(pid);
+    });
   });
 });

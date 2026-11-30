@@ -252,7 +252,7 @@ test("test_all_package_markdown_links_resolve_inside_the_package", () => {
 
 test("test_default_quality_entry_runs_nested_node_and_fixture_bats", () => {
   const scripts = json("package.json").scripts;
-  for (const command of ["test:bun", "test:macos-python", "test:node", "test:bats"])
+  for (const command of ["test:bun", "test:node", "test:bats"])
     expect(scripts.test, "quality entry").toContain(command);
   for (const target of [
     "skills/dogfood/tests/runtime.test.mjs",
@@ -378,5 +378,28 @@ test("test_no_dangling_references_to_removed_parts", () => {
     for (const pattern of removed) {
       expect(pattern.test(body), "dangling reference in " + path + " " + pattern).toBe(false);
     }
+  }
+});
+
+// repo が所有する実行ファイルは python を起動しない（許可リストは持たない）。
+// stub を書くテスト、corpus、文書、評価用 corpus はディレクトリ単位で対象外にする。
+test("test_repo_owned_executables_never_launch_python", () => {
+  const git = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" });
+  expect(git.status, git.stderr).toBe(0);
+  const outOfScope = /^(docs\/|skills\/[^/]+\/evals\/|tests\/fixtures\/[^/]+-python\.json$)/;
+  const launchSurface =
+    /^(bin\/|lib\/|nix\/|\.github\/workflows\/|lefthook\.yml$|package\.json$|skills\/[^/]+\/scripts\/|development\/(?!.*\.test\.ts$))/;
+  // 単語として現れる python／python3。「-python.json」や「python.org」は含めない。
+  const python = /(?<![\w.-])python3?(?![\w.-])/;
+  for (const path of git.stdout.split("\0").filter(Boolean)) {
+    if (outOfScope.test(path) || !fs.existsSync(resolve(root, path))) continue;
+    expect(path.endsWith(".py"), "tracked Python file " + path).toBe(false);
+    const bytes = fs.readFileSync(resolve(root, path));
+    if (bytes.includes(0)) continue;
+    const body = bytes.toString("utf8");
+    const shebang = body.startsWith("#!") ? body.split("\n", 1)[0] : "";
+    expect(python.test(shebang), "Python shebang in " + path).toBe(false);
+    if (launchSurface.test(path))
+      expect(python.test(body), "Python launched from " + path).toBe(false);
   }
 });

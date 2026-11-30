@@ -1,4 +1,4 @@
-# Linux／WSL2 のホスト launcher
+# ホスト launcher（Linux／WSL2 と macOS）
 
 #146 は plugin 同梱の `bin/prepare-codex-launcher` と `bin/codex-launcher` を提供します。raw の `devshell-env with-env --prepared` と、#40 で切り替えた Linux／WSL2 の `codex-reviewer` が同じ launcher を共用します。設計範囲は #131 の追補に、方式の選択と終了保証は ADR 0005 に従います。 [#146](https://github.com/treflebonbon/skills/issues/146) · [#131](https://github.com/treflebonbon/skills/issues/131) · [ADR 0005](adr/0005-linux-host-adaptive-preparation-containment.md)
 
@@ -17,6 +17,15 @@ exec "$plugin/bin/codex-launcher" /absolute/path/to/prepare.ts
 起動入口は C 実行体と記録を検査し、ハッシュを照合した実行体を sealed memfd に固定します。その実行体が独立した Bun 検査子を監督します。Bun は source と実行体のハッシュ、環境とファイルの属性を検査し、検査した inode を監督側に返します。監督側は cache の path とその inode の対応を再照合し、同じ sealed memfd を同じ PID で `exec` します。cache は利用者が信頼する入力です。コンパイルに使用する `cc` と検査・準備に使用する `bun` は呼び出し元の信頼済み `PATH` から解決します。
 
 `prepare.ts` は `lib/bun/run run` で受け取る引数を使い、成功時に `exec-proof-v1` frame を stdout に返して終了します。TypeScript caller では `lib/bun/raw-exec-frame.ts` の `rawArguments` と `writeExecFrame` がこの契約を実装します。raw は `PATH` で target を探す `search`、`codex-reviewer` は解決済みの実体をそのまま `exec` する `reviewer` の frame を返します。launcher は準備子孫を終了・回収してから、frame の argv と環境差分で target を `exec` します。呼び出し元は `exec` で入口へ制御を渡し、継承させる FD と lock の保持期間を指定します。
+
+## macOS 15（arm64）
+
+`codex-reviewer` は macOS でも同じ `bin/prepare-codex-launcher` と `bin/codex-launcher` を使います。終了保証は Linux／WSL2 と異なり、準備子の process group までです（[ADR 0008](adr/0008-macos-process-group-containment.md)）。
+
+- 準備は導入済みの `cc` で `tests/fixtures/bun-exec-darwin-launcher.c`（Linux と共用する `bun-exec-launcher.c` を取り込む）をビルドし、cache に Mach-O 実行体と記録を置きます。cache の置き場、本人所有・mode 0700、祖先 directory の保護は Linux と同じです。`renameat2` がないので、完成した artifact directory を 1 回の `rename` で公開します。公開済みの generation は空でないため、並行した prepare は先に公開された方を再検査して使い、途中までの generation は残りません。
+- 起動は `/usr/bin/perl` が cache の実行体の digest・所有者・mode・Mach-O の種類を検査し、path で `exec` します。macOS には sealed memfd がないので、検査から `exec` までの間の差し替えは防げません。cache は利用者が信頼する入力として扱います。
+- 準備子は guardian が作る専用の process group で動きます。launcher が中断（SIGINT・SIGTERM・SIGHUP）を受けるか単独で SIGKILL されると、guardian がその group を終了します。`setsid` などで group を離脱した子孫は終了を保証しません。PID namespace・cgroup は使わず、Linux の方式選択と終了コード `69` もありません。
+- 検証は `lib/bun/run test tests/bun/codex-reviewer.test.ts` を macOS arm64 で実行します。準備済み launcher を通した入口、SIGINT と launcher 単独の SIGKILL での group の終了を測ります。Linux 向けの離脱子孫と pidfd の5秒テスト（`raw-host-launcher.test.ts`）は macOS では実行せず、skip と扱います。成功の証拠にはしません。
 
 ## #48 への引き継ぎ
 

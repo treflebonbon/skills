@@ -1,8 +1,30 @@
+import { dlopen, FFIType, read } from "bun:ffi";
 import { readFileSync, writeSync } from "node:fs";
 import { decodeSurrogateEscape } from "./devshell-environment.ts";
 
+// macOS には /proc がないので、libSystem が持つ OS から渡された argv を byte のまま読む（非 UTF-8 を保つ）。
+function darwinCommandLine(): Buffer {
+  const { symbols } = dlopen("libSystem.B.dylib", {
+    _NSGetArgc: { args: [], returns: FFIType.ptr },
+    _NSGetArgv: { args: [], returns: FFIType.ptr },
+  });
+  const count = read.i32(symbols._NSGetArgc()!);
+  const argv = read.ptr(symbols._NSGetArgv()!);
+  const fields: Buffer[] = [];
+  for (let index = 0; index < count; index++) {
+    const string = read.ptr(argv!, index * 8);
+    const bytes: number[] = [];
+    for (let offset = 0; read.u8(string!, offset) !== 0; offset++)
+      bytes.push(read.u8(string!, offset));
+    fields.push(Buffer.from(bytes), Buffer.from([0]));
+  }
+  return Buffer.concat(fields);
+}
+
 export function rawArguments(): string[] {
-  const argv = decodeSurrogateEscape(readFileSync("/proc/self/cmdline")).split("\0");
+  const argv = decodeSurrogateEscape(
+    process.platform === "darwin" ? darwinCommandLine() : readFileSync("/proc/self/cmdline"),
+  ).split("\0");
   argv.pop();
   return argv.slice(argv.length - (process.argv.length - 2));
 }
