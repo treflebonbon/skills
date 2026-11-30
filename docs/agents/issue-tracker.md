@@ -14,6 +14,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
+- **ADR が既存 ticket の受入条件を変えるとき**: 同じ変更の中で、該当 ticket にコメントで注記する。注記がないと、実装者は ticket の受入条件を正本と読み、ADR との食い違いに後から気づく（#51 と ADR 0007）。
+
 The target repo is `treflebonbon/skills`. Pass `-R treflebonbon/skills` on every `gh` issue command so the target never depends on `git remote -v` or a fork's upstream default.
 
 File issues only into `treflebonbon/skills`. Never file into `mattpocock/skills` (the repo these skills come from).
