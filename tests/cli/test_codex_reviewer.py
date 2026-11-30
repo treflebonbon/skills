@@ -2,12 +2,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REVIEWER = ROOT / "bin/codex-reviewer"
+# macOS で bin/codex-reviewer が使う Python 経路。Linux の Bun 経路は tests/bun/codex-reviewer.test.ts。
+REVIEWER = [sys.executable, "-I", "-B", str(ROOT / "lib/python/treflebonbon_skills/codex_reviewer.py")]
 
 
 def git(*arguments):
@@ -56,7 +58,7 @@ class CodexReviewerTest(unittest.TestCase):
 
     def run_reviewer(self, *arguments, cwd=None):
         return subprocess.run(
-            [str(REVIEWER), *arguments],
+            [*REVIEWER, *arguments],
             cwd=cwd or self.nested,
             env=self.environment,
             capture_output=True,

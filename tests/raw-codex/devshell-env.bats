@@ -402,7 +402,7 @@ console.log(prepareEnvironment(repo, process.env, { requireTrust: false }).DEVSH
 TS
 )"
   export XDG_CACHE_HOME="$FIXTURE/cache"
-  "$PROJECT_ROOT/bin/prepare-raw-codex-launcher" >/dev/null
+  "$PROJECT_ROOT/bin/prepare-codex-launcher" >/dev/null
 
   run env DEVSHELL_ENV_CONTEXT="$context"     bash -c 'cd "$1"; printf "%s\n" "$$" >"$2"; shift 2; exec "$@"'     _ "$FIXTURE/worktree" "$FIXTURE/entry-pid"     "$CLI" with-env --prepared -- bash -c 'printf "target-pid=%s\n" "$$"; exit 23'
   if [ "$RAW_HOST_LAUNCHER_CONTAINMENT" = refused ]; then

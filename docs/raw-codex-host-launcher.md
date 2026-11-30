@@ -1,13 +1,13 @@
-# Linux／WSL2 の raw ホスト向け launcher
+# Linux／WSL2 のホスト launcher
 
-#146 は plugin 同梱の `bin/prepare-raw-codex-launcher` と `bin/raw-codex-launcher` を提供します。設計範囲は #131 の追補に、方式の選択と終了保証は ADR 0005 に従います。 [#146](https://github.com/treflebonbon/skills/issues/146) · [#131](https://github.com/treflebonbon/skills/issues/131) · [ADR 0005](adr/0005-linux-host-adaptive-preparation-containment.md)
+#146 は plugin 同梱の `bin/prepare-codex-launcher` と `bin/codex-launcher` を提供します。raw の `devshell-env with-env --prepared` と、#40 で切り替えた Linux／WSL2 の `codex-reviewer` が同じ launcher を共用します。設計範囲は #131 の追補に、方式の選択と終了保証は ADR 0005 に従います。 [#146](https://github.com/treflebonbon/skills/issues/146) · [#131](https://github.com/treflebonbon/skills/issues/131) · [ADR 0005](adr/0005-linux-host-adaptive-preparation-containment.md)
 
 ## 準備と起動
 
 ```sh
 plugin=/absolute/path/to/plugin
-"$plugin/bin/prepare-raw-codex-launcher"
-exec "$plugin/bin/raw-codex-launcher" /absolute/path/to/prepare.ts
+"$plugin/bin/prepare-codex-launcher"
+exec "$plugin/bin/codex-launcher" /absolute/path/to/prepare.ts
 ```
 
 明示準備には導入済みの `cc`、Linux の C header／library、システムの `/usr/bin/perl` と標準モジュール（`syscall.ph` を含む）が必要です。Ubuntu 24.04 では `gcc`、`libc6-dev`、`perl` を利用できます。明示準備は C source からビルドし、成果物が公開された directory を stdout に返します。成果物は `$XDG_CACHE_HOME/treflebonbon-skills/raw-codex-launcher/`、未指定時は実行ユーザーのホームの `.cache` 以下に保存します。格納先は plugin payload 外の、祖先 directory が保護された Linux filesystem に置きます。公開には `renameat2(RENAME_NOREPLACE)` が必要です。並行実行では先に公開された成果物を再検査して利用します。不完全な成果物が同じ場所にある場合は、当該成果物を利用者が退避するか、新しい private cache を選んで明示準備を実行してください。
@@ -16,13 +16,13 @@ exec "$plugin/bin/raw-codex-launcher" /absolute/path/to/prepare.ts
 
 起動入口は C 実行体と記録を検査し、ハッシュを照合した実行体を sealed memfd に固定します。その実行体が独立した Bun 検査子を監督します。Bun は source と実行体のハッシュ、環境とファイルの属性を検査し、検査した inode を監督側に返します。監督側は cache の path とその inode の対応を再照合し、同じ sealed memfd を同じ PID で `exec` します。cache は利用者が信頼する入力です。コンパイルに使用する `cc` と検査・準備に使用する `bun` は呼び出し元の信頼済み `PATH` から解決します。
 
-`prepare.ts` は `lib/bun/run run` で受け取る引数を使い、成功時に `exec-proof-v1` frame を stdout に返して終了します。raw 用 TypeScript caller では `lib/bun/raw-exec-frame.ts` の `rawArguments` と `writeExecFrame` がこの契約を実装します。launcher は準備子孫を終了・回収してから、frame の argv と環境差分で target を `exec` します。呼び出し元は `exec` で入口へ制御を渡し、継承させる FD と lock の保持期間を指定します。
+`prepare.ts` は `lib/bun/run run` で受け取る引数を使い、成功時に `exec-proof-v1` frame を stdout に返して終了します。TypeScript caller では `lib/bun/raw-exec-frame.ts` の `rawArguments` と `writeExecFrame` がこの契約を実装します。raw は `PATH` で target を探す `search`、`codex-reviewer` は解決済みの実体をそのまま `exec` する `reviewer` の frame を返します。launcher は準備子孫を終了・回収してから、frame の argv と環境差分で target を `exec` します。呼び出し元は `exec` で入口へ制御を渡し、継承させる FD と lock の保持期間を指定します。
 
 ## #48 への引き継ぎ
 
 利用側 flake では、plugin と外部 caller が同じ repository revision の payload を参照するように pin を更新します。`treflebonbon/dotfiles` では `private_dot_config/nix-devshell/skills-plugin.json` の `rev` と `nar_hash` がこの pin です。グローバル `codex-worktree` と `devshell-env` は固定 source を選択するので、その source を準備にも使います。
 
-ホスト側のセットアップで `bin/prepare-raw-codex-launcher` を実行し、ホストの `devshell-env with-env --prepared` は `bin/raw-codex-launcher` へ `exec` します。raw の起動・gateway・結果返却は、Bun の同一ホストプロセスが管理します。`cc` と C header／library は準備用の環境に置き、`perl`、Bash、Bun と選択方式の依存はホストの実行環境に揃えます。隔離内の成果物は同じ pin の `nix/raw-codex-launcher.nix` からビルドし、#45 の契約で選択します。公開入口の統合と Git・ファイル返却は #48 で検証します。 [#45 の Nix 配布契約](raw-codex-launcher-proof.md#利用側-flake-と-45-への引継ぎ) · [#48](https://github.com/treflebonbon/skills/issues/48)
+ホスト側のセットアップで `bin/prepare-codex-launcher` を実行し、ホストの `devshell-env with-env --prepared` は `bin/codex-launcher` へ `exec` します。raw の起動・gateway・結果返却は、Bun の同一ホストプロセスが管理します。`cc` と C header／library は準備用の環境に置き、`perl`、Bash、Bun と選択方式の依存はホストの実行環境に揃えます。隔離内の成果物は同じ pin の `nix/raw-codex-launcher.nix` からビルドし、#45 の契約で選択します。公開入口の統合と Git・ファイル返却は #48 で検証します。 [#45 の Nix 配布契約](raw-codex-launcher-proof.md#利用側-flake-と-45-への引継ぎ) · [#48](https://github.com/treflebonbon/skills/issues/48)
 
 ## 製品の検証
 

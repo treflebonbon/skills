@@ -1,0 +1,253 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { findCLI } from "../../lib/bun/cli-path.ts";
+import corpus from "../fixtures/codex-reviewer-python.json";
+
+type Bytes = string | { hex: string };
+type Case = (typeof corpus.cases)[keyof typeof corpus.cases] & {
+  argv?: Bytes[];
+  stderr?: string | { uncaught: string };
+  gitEnvironment?: string[];
+};
+
+const root = resolve(import.meta.dir, "../..");
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const product = ["namespace", "cgroup"].includes(process.env.RAW_HOST_LAUNCHER_CONTAINMENT ?? "");
+const directories: string[] = [];
+afterAll(() => {
+  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+});
+
+function bytes(value: Bytes): Buffer {
+  return typeof value === "string" ? Buffer.from(value) : Buffer.from(value.hex, "hex");
+}
+
+function git(...args: string[]) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  const result = spawnSync("git", args, { env });
+  if (result.status !== 0) throw new Error(String(result.stderr));
+}
+
+// 旧 corpus の採取時と同じ配置を作り、テスト固有の CLI を先頭に置いた PATH を返す。
+function fixture(item: Case, name: string, { codex = true } = {}) {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-reviewer.")));
+  directories.push(base);
+  const tools = join(base, "bin");
+  mkdirSync(tools);
+  for (const tool of ["bash", "dirname", "git", "bun"])
+    symlinkSync(findCLI(tool)!, join(tools, tool));
+  const capture = join(base, "capture");
+  if (codex) {
+    writeFileSync(
+      join(tools, "codex"),
+      [
+        "#!/bin/sh",
+        'printf "%s\\n" "$$" "$PPID" > "$CAPTURE.pid"',
+        'printf "%s\\0" "$@" > "$CAPTURE.argv"',
+        'env | grep ^GIT_ > "$CAPTURE.git" || true',
+        '[ "${CODEX_SIGNAL-}" ] && kill -s "$CODEX_SIGNAL" $$',
+        'exit "${CODEX_EXIT:-0}"',
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(tools, "codex"), 0o755);
+  }
+  writeFileSync(join(tools, "python3"), `#!/bin/sh\ntouch "${capture}.python"\nexit 99\n`);
+  chmodSync(join(tools, "python3"), 0o755);
+  const repo = join(base, "repo");
+  const worktree = join(base, item.worktree);
+  git("init", "-q", repo);
+  git(
+    "-C",
+    repo,
+    "-c",
+    "user.email=t@example.com",
+    "-c",
+    "user.name=T",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "initial",
+  );
+  git("-C", repo, "worktree", "add", "-q", "-b", "review", worktree);
+  mkdirSync(join(worktree, "nested"));
+  if (name === "brokenBackPointer")
+    writeFileSync(join(repo, ".git/worktrees/review/gitdir"), join(base, "elsewhere/.git") + "\n");
+  // 非 UTF-8 の byte をそのまま渡すため、引数は NUL 区切りのファイルから展開する。
+  const argumentsFile = join(base, "arguments");
+  writeFileSync(
+    argumentsFile,
+    Buffer.concat(item.arguments.map((a) => [bytes(a), Buffer.alloc(1)]).flat()),
+  );
+  const cwd = { nested: join(worktree, "nested"), primary: repo, plain: base }[item.cwd]!;
+  const env = {
+    PATH: tools,
+    HOME: base,
+    CAPTURE: capture,
+    GIT_DIR: join(base, "wrong.git"),
+    GIT_WORK_TREE: join(base, "wrong"),
+  };
+  const run = (command: string[], extra: Record<string, string> = {}) =>
+    spawnSync(
+      join(tools, "bash"),
+      [
+        "-c",
+        'mapfile -d "" args < "$0"; printf "%s" "$$" > "$CAPTURE.entry"; exec "$@" "${args[@]}"',
+        argumentsFile,
+        ...command,
+      ],
+      { cwd, env: { ...env, ...extra } },
+    );
+  return { base, tools, capture, run };
+}
+
+function encode(field: Buffer, base: string): Bytes {
+  try {
+    return utf8.decode(field).replaceAll(base, "$BASE");
+  } catch {
+    return { hex: field.toString("hex") };
+  }
+}
+
+function frame(stdout: Buffer) {
+  const fields: Buffer[] = [];
+  for (let offset = 0; offset < stdout.length;) {
+    const end = stdout.indexOf(0, offset);
+    fields.push(stdout.subarray(offset, end));
+    offset = end + 1;
+  }
+  const text = (index: number) => fields[index].toString();
+  const argc = Number(text(3));
+  const removedCount = Number(text(4 + argc));
+  return {
+    magic: text(0),
+    mode: text(1),
+    executable: text(2),
+    argv: fields.slice(4, 4 + argc),
+    removed: fields.slice(5 + argc, 5 + argc + removedCount).map(String),
+    changed: Number(text(5 + argc + removedCount)),
+    length: fields.length,
+    expectedLength: 6 + argc + removedCount,
+  };
+}
+
+function expectRejected(
+  result: ReturnType<typeof spawnSync>,
+  item: Case,
+  base: string,
+  { launcher = false } = {},
+) {
+  expect(result.status).toBe(item.exitCode);
+  const stderr = String(result.stderr).replaceAll(base, "$BASE");
+  // launcher は方式の選択を先に stderr へ記録する。
+  if (typeof item.stderr === "string" && launcher) expect(stderr).toContain(item.stderr);
+  else if (typeof item.stderr === "string") expect(stderr).toStartWith(item.stderr);
+  // 旧 Python の未捕捉例外は fail closed の拒否として扱う。
+  else expect(stderr).toStartWith("codex-reviewer: ");
+}
+
+describe("旧 Python corpus と同じ argv・grant・拒否を準備する", () => {
+  for (const [name, item] of Object.entries(corpus.cases) as [string, Case][]) {
+    test(name, () => {
+      const { base, tools, run } = fixture(item, name, { codex: name !== "codexMissing" });
+      const result = run([
+        join(root, "lib/bun/run"),
+        "run",
+        join(root, "lib/bun/codex-reviewer.ts"),
+      ]);
+      if (!item.argv) {
+        expectRejected(result, item, base);
+        expect(result.stdout.length).toBe(0);
+        return;
+      }
+      expect(String(result.stderr)).toBe("");
+      expect(result.status).toBe(0);
+      const parsed = frame(result.stdout);
+      expect(parsed.magic).toBe("exec-proof-v1");
+      expect(parsed.mode).toBe("reviewer");
+      expect(parsed.executable).toBe(join(tools, "codex"));
+      expect(parsed.length).toBe(parsed.expectedLength);
+      expect(parsed.argv[0].toString()).toBe("codex");
+      expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(item.argv);
+      expect(parsed.removed.sort()).toEqual(["GIT_DIR", "GIT_WORK_TREE"]);
+      expect(parsed.changed).toBe(0);
+      expect(item.gitEnvironment).toEqual([]);
+    });
+  }
+});
+
+test.skipIf(process.platform !== "linux")(
+  "Linux で launcher が未準備なら Python に戻らず準備手順を案内して停止する",
+  () => {
+    const item = corpus.cases.linked as Case;
+    const { base, capture, run } = fixture(item, "linked");
+    const result = run([join(root, "bin/codex-reviewer")], {
+      PATH: `${join(base, "bin")}:/usr/bin:/bin`,
+      XDG_CACHE_HOME: join(base, "cache"),
+    });
+    expect(result.status).toBe(1);
+    expect(String(result.stderr)).toContain("prepare-codex-launcher");
+    expect(existsSync(`${capture}.argv`)).toBe(false);
+    expect(existsSync(`${capture}.python`)).toBe(false);
+  },
+);
+
+describe.skipIf(!product)("準備済み launcher を通した公開入口", () => {
+  let cache: string;
+  beforeAll(() => {
+    cache = mkdtempSync(join(tmpdir(), "skills-codex-reviewer-cache."));
+    directories.push(cache);
+    const prepared = spawnSync(join(root, "bin/prepare-codex-launcher"), {
+      env: { ...process.env, XDG_CACHE_HOME: cache },
+    });
+    expect(prepared.status, String(prepared.stderr)).toBe(0);
+  });
+
+  function launch(name: keyof typeof corpus.cases, extra: Record<string, string> = {}) {
+    const item = corpus.cases[name] as Case;
+    const context = fixture(item, name);
+    const result = context.run([join(root, "bin/codex-reviewer")], {
+      PATH: `${context.tools}:${process.env.PATH}`,
+      XDG_CACHE_HOME: cache,
+      ...extra,
+    });
+    return { ...context, item, result };
+  }
+
+  test("同じ PID で codex を exec し argv・grant と GIT 変数の除去を保つ", () => {
+    const { base, capture, item, result } = launch("linked");
+    expect(result.status, String(result.stderr)).toBe(0);
+    const [pid] = readFileSync(`${capture}.pid`, "utf8").split("\n");
+    expect(pid).toBe(readFileSync(`${capture}.entry`, "utf8"));
+    const argv = readFileSync(`${capture}.argv`).toString().split("\0").slice(0, -1);
+    expect(argv.map((value) => value.replaceAll(base, "$BASE"))).toEqual(item.argv as string[]);
+    expect(readFileSync(`${capture}.git`, "utf8")).toBe("");
+  });
+
+  test("codex の終了状態と signal をそのまま返す", () => {
+    expect(launch("linked", { CODEX_EXIT: "78" }).result.status).toBe(78);
+    expect(launch("linked", { CODEX_SIGNAL: "TERM" }).result.signal).toBe("SIGTERM");
+  });
+
+  test("境界を差し替える引数は codex を起動せずに拒否する", () => {
+    const { base, capture, item, result } = launch("boundary12");
+    expectRejected(result, item, base, { launcher: true });
+    expect(existsSync(`${capture}.argv`)).toBe(false);
+  });
+});
