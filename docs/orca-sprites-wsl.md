@@ -15,7 +15,7 @@ Orca 1.4.265 と、認証済みの `Ubuntu-24.04` WSL ディストリビュー�
 
 ## 何が Sprite に届くか
 
-手元のリポジトリの全 ref（未 push のコミットと現在のブランチ、ローカルのブランチ、タグ、`origin` のリモート追跡ブランチ）が git bundle で届きます。`origin` の URL は、認証情報を除いて設定します。Git・Claude・Codex の認証情報は渡しません（[ADR 0009](adr/0009-sprites-recipe-handles-no-secrets.md)）。Sprite 側の Orca は `origin/HEAD` からワークスペースを作るので、作成スクリプトは `origin/HEAD` を、作成画面で選んだ起点の SHA に固定したローカルブランチ `orca-base` に向けます。未コミットの変更は届きません。
+手元のリポジトリの現在のブランチ、ローカルのブランチ（未 push のコミットを含む）、タグが git bundle で届きます。`origin` の URL は、認証情報を除いて設定します。Git・Claude・Codex の認証情報は渡しません（[ADR 0009](adr/0009-sprites-recipe-handles-no-secrets.md)）。Sprite 側の Orca は `origin/HEAD` からワークスペースを作るので、作成スクリプトは `origin/HEAD` を、作成画面で選んだ起点の SHA に固定したローカルブランチ `orca-base` に向けます。未コミットの変更は届きません。
 
 ## 作成後に人が行うこと
 
@@ -24,7 +24,7 @@ Orca 1.4.265 と、認証済みの `Ubuntu-24.04` WSL ディストリビュー�
 
 作成後の環境チェックは、push の試行で FAIL になることがあります。「このまま開く」で接続を続けます。
 
-作成時に Sprite の名前を `orca-sprites-state.json` に記録します。削除時は名前と所有ラベルを照合します。作成結果や削除を確認できなかった場合は、この記録から同じ Sprite を追跡します。
+作成時に Sprite の名前を `orca-sprites-state-<ORCA_VM_INSTANCE_ID>.json` に記録します。削除時は名前と所有ラベルを照合します。作成結果や削除を確認できなかった場合は、この記録から同じ Sprite を追跡します。
 
 ローカル検証では `lib/bun/run test tests/bun/orca-sprites.test.ts` を実行します。試験では `ORCA_SPRITES_CLI` に偽の CLI を指定します。偽の CLI は `tests/fixtures/sprite-info-<版>.txt` に記録した実機の `sprite info` 出力を返します。devShell の `sprite` の版が変わると版照合の試験が失敗するので、実機の出力を取り直してファイル名と `tests/bun/orca-sprites.test.ts` の `SPRITE_VERSION` を更新します。`vm recipe doctor` は、Windows 側で `WSLENV` を設定する4コマンドに対してリポジトリ相対コマンドの静的警告を出します。
 

@@ -240,11 +240,11 @@ describe.skipIf(process.platform !== "linux")("orca sprites", () => {
     ]);
     expect(made.at(-2)!.at(-1)).toBe(name);
     expect(existsSync(join(dir, "mock-name"))).toBe(false);
-    expect(existsSync(join(dir, ".git/orca-sprites-state.json"))).toBe(false);
+    expect(existsSync(join(dir, `.git/orca-sprites-state-${INSTANCE}.json`))).toBe(false);
   });
 
   test("test_no_credential_reaches_the_sprite", () => {
-    run("git", ["-C", dir, "remote", "add", "origin", "https://user:secret@github.com/o/r.git"]);
+    run("git", ["-C", dir, "remote", "add", "origin", "https://user:p@ss@github.com/o/r.git"]);
     const secrets = {
       GH_TOKEN: "gh-secret",
       ANTHROPIC_API_KEY: "an-secret",
@@ -256,15 +256,46 @@ describe.skipIf(process.platform !== "linux")("orca sprites", () => {
     const keys = exec[exec.indexOf("--env") + 1]!.split(",").map((item) => item.split("=", 1)[0]);
     expect(keys.sort()).toEqual(["ORCA_BASE_SHA", "ORCA_BUNDLE", "ORCA_ORIGIN_URL", "SPRITES_URL"]);
     const sent = exec.join("\n");
-    for (const value of [...Object.values(secrets), "user:secret"])
+    for (const value of [...Object.values(secrets), "user:p@ss", "ss@"])
       expect(sent).not.toContain(value);
   });
 
-  test("test_ambiguous_creation_failure_keeps_the_trial_identity_for_recovery", () => {
+  test("test_stash_and_missing_origin_are_not_delivered", () => {
+    writeFileSync(join(dir, "wip.txt"), "wip");
+    run("git", ["-C", dir, "add", "wip.txt"]);
+    run("git", ["-C", dir, ...gitIdentity, "stash", "--quiet"]);
+    const { home, extra } = remote();
+    invoke("create", undefined, extra);
+    const clone = join(home, "skills");
+    expect(
+      run("git", ["-C", clone, "rev-parse", "--verify", "refs/stash"], { allowFail: true }).status,
+    ).not.toBe(0);
+    expect(run("git", ["-C", clone, "remote"]).stdout.trim()).toBe("");
+  });
+
+  test("test_each_orca_instance_gets_its_own_sprite", () => {
+    expect(invoke("create").status).toBe(0);
+    expect(invoke("create", undefined, { ORCA_VM_INSTANCE_ID: "second" }).status).toBe(0);
+    expect(existsSync(join(dir, `.git/orca-sprites-state-${INSTANCE}.json`))).toBe(true);
+    expect(existsSync(join(dir, ".git/orca-sprites-state-second.json"))).toBe(true);
+  });
+
+  test("test_origin_url_with_a_comma_is_rejected_and_the_sprite_removed", () => {
+    run("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r,x.git"]);
+    const result = invoke("create");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("origin URL contains a comma");
+    expect(calls().map((a) => a[2])).not.toContain("exec");
+    expect(existsSync(join(dir, "mock-name"))).toBe(false);
+  });
+
+  test("test_ambiguous_creation_failure_keeps_the_sprite_identity_for_recovery", () => {
     const result = invoke("create", undefined, { FIXTURE_CREATE_ERROR: "1" });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("creation outcome could not be confirmed");
-    const state = JSON.parse(readFileSync(join(dir, ".git/orca-sprites-state.json"), "utf8"));
+    const state = JSON.parse(
+      readFileSync(join(dir, `.git/orca-sprites-state-${INSTANCE}.json`), "utf8"),
+    );
     expect(state.name).toBe(calls()[1]!.at(-1));
     expect(calls().map((a) => a[2])).not.toContain("destroy");
     expect(invoke("create").stderr).toContain("already has an active or unconfirmed Sprite");

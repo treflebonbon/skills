@@ -51,7 +51,7 @@
 各入口の切替は各 `docs/bun-*-proof.md` に記録済み。#51 で新しく生じる切替はない。
 
 - `python3 <payload>/bin/…` や `python3 -m http.server` のような明示的な Python 起動が別環境にあれば、各入口の直接実行へ変更する（`bin/serve-local`、`bin/gh-review-thread`、`development/plugin-sessions`）。
-- 旧 `python3 -m unittest` の直接呼出しは `lib/bun/run test tests/bun/<file>` へ変更する。対象: `tests/bun/raw-host-launcher.test.ts`（`RAW_HOST_LAUNCHER_CONTAINMENT` を指定）、`tests/bun/orca-sprites-pilot.test.ts`、`tests/bun/raw-codex-package.test.ts`。
+- 旧 `python3 -m unittest` の直接呼出しは `lib/bun/run test tests/bun/<file>` へ変更する。対象: `tests/bun/raw-host-launcher.test.ts`（`RAW_HOST_LAUNCHER_CONTAINMENT` を指定）、`tests/bun/orca-sprites.test.ts`、`tests/bun/raw-codex-package.test.ts`。
 - `npm run report:docstrings` の呼出しは廃止。pre-commit の `docstrings` job は消えた。
 - dotfiles・flake 側の調査は #51 では実施していない（未確認）。
 
