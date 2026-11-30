@@ -111,7 +111,7 @@ function fixture(item: Case, name: string, { codex = true } = {}) {
       join(tools, "bash"),
       [
         "-c",
-        'mapfile -d "" args < "$0"; printf "%s" "$$" > "$CAPTURE.entry"; exec "$@" "${args[@]}"',
+        'args=(); while IFS= read -r -d "" argument; do args+=("$argument"); done < "$0"; printf "%s" "$$" > "$CAPTURE.entry"; exec "$@" "${args[@]}"',
         argumentsFile,
         ...command,
       ],
