@@ -15,7 +15,7 @@ Orca 1.4.265 と、認証済みの `Ubuntu-24.04` WSL ディストリビュー�
 
 ## 何が Sprite に届くか
 
-手元のリポジトリの現在のブランチ、ローカルのブランチ（未 push のコミットを含む）、タグが git bundle で届きます。`origin` の URL は、認証情報を除いて設定します。Git・Claude・Codex の認証情報は渡しません（[ADR 0009](adr/0009-sprites-recipe-handles-no-secrets.md)）。Sprite 側の Orca は `origin/HEAD` からワークスペースを作るので、作成スクリプトは `origin/HEAD` を、作成画面で選んだ起点の SHA に固定したローカルブランチ `orca-base` に向けます。未コミットの変更は届きません。
+手元のリポジトリの現在のブランチ、ローカルのブランチ（未 push のコミットを含む）、タグが git bundle で届きます。`origin` の URL は、認証情報を除いて設定します。Git・Claude・Codex の認証情報は渡しません（[ADR 0009](adr/0009-sprites-recipe-handles-no-secrets.md)）。Sprite 側の Orca は `origin/HEAD` からワークスペースを作るので、作成スクリプトは `origin/HEAD` を、作成画面で選んだ起点の SHA に固定したローカルブランチ `orca-base` に向けます。Sprite のプロジェクトルートは起点の SHA で detached にします。Orca は、プロジェクトルートでチェックアウト中のブランチ上にワークスペースを作れないためです。未コミットの変更は届きません。
 
 ## 作成後に人が行うこと
 

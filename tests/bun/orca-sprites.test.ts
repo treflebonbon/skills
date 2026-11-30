@@ -185,7 +185,7 @@ describe.skipIf(process.platform !== "linux")("orca sprites", () => {
     return stub;
   };
 
-  test("test_unpushed_branches_and_current_branch_reach_the_sprite", () => {
+  test("test_unpushed_branches_reach_the_sprite_and_the_project_root_is_detached", () => {
     run("git", ["-C", dir, "switch", "-q", "-c", "feature"]);
     commit(dir, "unpushed");
     run("git", ["-C", dir, "tag", "v1"]);
@@ -194,7 +194,9 @@ describe.skipIf(process.platform !== "linux")("orca sprites", () => {
     invoke("create", undefined, { ORCA_REPO_REF_HEAD: head(dir, "HEAD"), ...extra });
     const clone = join(home, "skills");
     expect(head(clone, "HEAD")).toBe(head(dir, "HEAD"));
-    expect(run("git", ["-C", clone, "branch", "--show-current"]).stdout.trim()).toBe("feature");
+    // Orca refuses a workspace on a branch that is checked out in the project root.
+    expect(run("git", ["-C", clone, "branch", "--show-current"]).stdout.trim()).toBe("");
+    expect(head(clone, "refs/heads/feature")).toBe(head(dir, "HEAD"));
     expect(head(clone, "refs/heads/main")).toBe(SHA);
     expect(head(clone, "v1")).toBe(head(dir, "HEAD"));
     expect(run("git", ["-C", clone, "remote", "get-url", "origin"]).stdout.trim()).toBe(

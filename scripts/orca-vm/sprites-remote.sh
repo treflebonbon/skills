@@ -30,6 +30,8 @@ if [[ $mode == create ]]; then
   git -C "$project" cat-file -e "$ORCA_BASE_SHA^{commit}" || fail 'base SHA is not in the bundle'
   git -C "$project" update-ref refs/heads/orca-base "$ORCA_BASE_SHA"
   git -C "$project" symbolic-ref refs/remotes/origin/HEAD refs/heads/orca-base
+  # Orca refuses a workspace on a branch that is checked out in the project root.
+  git -C "$project" switch --quiet --detach "$ORCA_BASE_SHA"
 
   # Pin the package for the desktop Orca version.
   case "$(uname -m)" in
