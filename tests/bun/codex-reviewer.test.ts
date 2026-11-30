@@ -162,35 +162,39 @@ function expectRejected(
   else expect(stderr).toStartWith("codex-reviewer: ");
 }
 
-describe("旧 Python corpus と同じ argv・grant・拒否を準備する", () => {
-  for (const [name, item] of Object.entries(corpus.cases) as [string, Case][]) {
-    test(name, () => {
-      const { base, tools, run } = fixture(item, name, { codex: name !== "codexMissing" });
-      const result = run([
-        join(root, "lib/bun/run"),
-        "run",
-        join(root, "lib/bun/codex-reviewer.ts"),
-      ]);
-      if (!item.argv) {
-        expectRejected(result, item, base);
-        expect(result.stdout.length).toBe(0);
-        return;
-      }
-      expect(String(result.stderr)).toBe("");
-      expect(result.status).toBe(0);
-      const parsed = frame(result.stdout);
-      expect(parsed.magic).toBe("exec-proof-v1");
-      expect(parsed.mode).toBe("reviewer");
-      expect(parsed.executable).toBe(join(tools, "codex"));
-      expect(parsed.length).toBe(parsed.expectedLength);
-      expect(parsed.argv[0].toString()).toBe("codex");
-      expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(item.argv);
-      expect(parsed.removed.sort()).toEqual(["GIT_DIR", "GIT_WORK_TREE"]);
-      expect(parsed.changed).toBe(0);
-      expect(item.gitEnvironment).toEqual([]);
-    });
-  }
-});
+// Bun 経路は Linux／WSL2 専用。macOS は Python 経路（tests/cli/test_codex_reviewer.py）を使う。
+describe.skipIf(process.platform !== "linux")(
+  "旧 Python corpus と同じ argv・grant・拒否を準備する",
+  () => {
+    for (const [name, item] of Object.entries(corpus.cases) as [string, Case][]) {
+      test(name, () => {
+        const { base, tools, run } = fixture(item, name, { codex: name !== "codexMissing" });
+        const result = run([
+          join(root, "lib/bun/run"),
+          "run",
+          join(root, "lib/bun/codex-reviewer.ts"),
+        ]);
+        if (!item.argv) {
+          expectRejected(result, item, base);
+          expect(result.stdout.length).toBe(0);
+          return;
+        }
+        expect(String(result.stderr)).toBe("");
+        expect(result.status).toBe(0);
+        const parsed = frame(result.stdout);
+        expect(parsed.magic).toBe("exec-proof-v1");
+        expect(parsed.mode).toBe("reviewer");
+        expect(parsed.executable).toBe(join(tools, "codex"));
+        expect(parsed.length).toBe(parsed.expectedLength);
+        expect(parsed.argv[0].toString()).toBe("codex");
+        expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(item.argv);
+        expect(parsed.removed.sort()).toEqual(["GIT_DIR", "GIT_WORK_TREE"]);
+        expect(parsed.changed).toBe(0);
+        expect(item.gitEnvironment).toEqual([]);
+      });
+    }
+  },
+);
 
 test.skipIf(process.platform !== "linux")(
   "Linux で launcher が未準備なら Python に戻らず準備手順を案内して停止する",
