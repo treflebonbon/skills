@@ -3,33 +3,37 @@ set -euo pipefail
 umask 077
 
 fail() {
-  printf '[sprites-pilot] %s\n' "$*" >&2
+  printf '[sprites] %s\n' "$*" >&2
   exit 1
 }
 
 mode=$1
 project="$HOME/skills"
-runtime="$HOME/.orca-sprites-pilot"
-service="orca-sprites-pilot"
+runtime="$HOME/.orca-sprites"
+service="orca-sprites"
 orca="$runtime/server/bin/orca-ide"
 port=8080
-address="wss://${PILOT_URL#https://}"
+address="wss://${SPRITES_URL#https://}"
 
 if [[ $mode == create ]]; then
-  origin=https://github.com/treflebonbon/skills.git
-  remote_ref="refs/remotes/origin/${PILOT_REF#refs/heads/}"
-  git init -q "$project"
-  git -C "$project" remote add origin "$origin"
-  GIT_TERMINAL_PROMPT=0 git -C "$project" fetch --quiet --depth=1 --no-tags origin "$PILOT_REF:$remote_ref"
-  [[ $(git -C "$project" rev-parse "$remote_ref") == "$PILOT_SHA" ]] ||
-    fail 'public Git ref does not match the approved target SHA'
+  git clone --quiet "$ORCA_BUNDLE" "$project"
+  # clone leaves branches other than HEAD's as origin/* only; the desktop's local branches must exist here too.
+  git -C "$project" fetch --quiet --update-head-ok "$ORCA_BUNDLE" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+  rm -- "$ORCA_BUNDLE"
+  if [[ -n $ORCA_ORIGIN_URL ]]; then
+    git -C "$project" remote set-url origin "$ORCA_ORIGIN_URL"
+  else
+    git -C "$project" remote remove origin
+  fi
   # Orca creates the remote workspace from the default base ref, not the desktop selection.
   # It refetches a remote-tracking base first, so point the default at a local ref instead.
-  git -C "$project" update-ref refs/heads/orca-approved-base "$PILOT_SHA"
-  git -C "$project" symbolic-ref refs/remotes/origin/HEAD refs/heads/orca-approved-base
-  git -C "$project" switch --quiet --detach "$PILOT_SHA"
+  git -C "$project" cat-file -e "$ORCA_BASE_SHA^{commit}" || fail 'base SHA is not in the bundle'
+  git -C "$project" update-ref refs/heads/orca-base "$ORCA_BASE_SHA"
+  git -C "$project" symbolic-ref refs/remotes/origin/HEAD refs/heads/orca-base
+  # Orca refuses a workspace on a branch that is checked out in the project root.
+  git -C "$project" switch --quiet --detach "$ORCA_BASE_SHA"
 
-  # Pin the package for the desktop Orca version used by this pilot.
+  # Pin the package for the desktop Orca version.
   case "$(uname -m)" in
   x86_64)
     arch=x64
