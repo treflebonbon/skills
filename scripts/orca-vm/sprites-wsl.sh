@@ -77,7 +77,7 @@ emit_result() {
 }
 
 remote() {
-  local remote_script env bundle_path origin_url status=0
+  local remote_script env bundle_path status=0
   remote_script="$(dirname -- "${BASH_SOURCE[0]}")/sprites-remote.sh"
   local args=(--file "$remote_script:/tmp/orca-sprites.sh")
   env="ORCA_BASE_SHA=$sha,SPRITES_URL=$url"
@@ -89,10 +89,6 @@ remote() {
     git bundle create "$bundle" HEAD --branches --tags refs/orca-sprites/base >/dev/null 2>&1 || status=$?
     git update-ref -d refs/orca-sprites/base
     [[ ${status:-0} == 0 ]] || fail 'could not bundle the local repository'
-    # Strip credentials from the URL so none reaches the Sprite.
-    origin_url=$(git remote get-url origin 2>/dev/null | sed -E 's#//[^/]*@#//#' || true)
-    # --env is comma-separated, so a comma in the URL would corrupt the next value.
-    [[ $origin_url != *,* ]] || fail 'origin URL contains a comma'
     args+=(--file "$bundle:$bundle_path")
     env+=",ORCA_BUNDLE=$bundle_path,ORCA_ORIGIN_URL=$origin_url"
   fi
@@ -118,6 +114,15 @@ if [[ $mode == create ]]; then
   sha=${ORCA_REPO_REF_HEAD:-$(git rev-parse HEAD)}
   [[ $sha =~ ^[a-f0-9]{40}$ ]] || fail 'invalid base SHA'
   git cat-file -e "$sha^{commit}" 2>/dev/null || fail 'base SHA is not in this repository'
+  origin_url=$(git remote get-url origin 2>/dev/null || true)
+  [[ $origin_url != *[?#]* ]] || fail 'origin URL contains a query or fragment'
+  # --env is comma-separated, so a comma in the URL would corrupt the next value.
+  [[ $origin_url != *,* ]] || fail 'origin URL contains a comma'
+  # No credential reaches the Sprite: ssh keeps its username, any other scheme loses all userinfo.
+  case $origin_url in
+  ssh://*) origin_url=$(sed -E 's#^(ssh://[^/:@]*)[^/@]*@#\1@#' <<<"$origin_url") ;;
+  *) origin_url=$(sed -E 's#//[^/]*@#//#' <<<"$origin_url") ;;
+  esac
   uuid=$(cat /proc/sys/kernel/random/uuid)
   name="orca-skills-${uuid//-/}"
   name=${name:0:34}

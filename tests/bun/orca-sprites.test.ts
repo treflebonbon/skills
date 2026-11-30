@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dir, "../..");
@@ -15,6 +15,7 @@ const INSTANCE = "fixture-instance";
 // 偽 sprite CLI。実行体は Bun で、呼出しを FIXTURE_LOG に 1 行 1 JSON で残す。
 const FAKE_SPRITE = `#!${process.execPath}
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 if (args[0] !== "-o" || args[1] !== "fixture-org") throw new Error("unexpected org");
@@ -34,7 +35,11 @@ if (action === "list") {
 } else if (action === "exec") {
   if (env.FIXTURE_REMOTE_HOME) {
     const files = args.flatMap((a, i) => (args[i - 1] === "--file" ? [a.split(":")] : []));
-    for (const [src, dst] of files) copyFileSync(src, dst);
+    // Uploads land in the fake Sprite's home so the test never writes to the host's /tmp.
+    const uploaded = Object.fromEntries(
+      files.map(([src, dst]) => [dst, join(env.FIXTURE_REMOTE_HOME, basename(dst))]),
+    );
+    for (const [src, dst] of files) copyFileSync(src, uploaded[dst]);
     const pairs = Object.fromEntries(
       args[args.indexOf("--env") + 1].split(",").map((item) => {
         const at = item.indexOf("=");
@@ -42,7 +47,7 @@ if (action === "list") {
       }),
     );
     const run = spawnSync("/bin/bash", [files[0][0], args.at(-1)], {
-      env: { ...env, ...pairs, HOME: env.FIXTURE_REMOTE_HOME },
+      env: { ...env, ...pairs, ORCA_BUNDLE: uploaded[pairs.ORCA_BUNDLE] ?? pairs.ORCA_BUNDLE, HOME: env.FIXTURE_REMOTE_HOME },
       stdio: "inherit",
     });
     process.exit(run.status ?? 1);
@@ -276,13 +281,34 @@ describe.skipIf(process.platform !== "linux")("orca sprites", () => {
     expect(existsSync(join(dir, ".git/orca-sprites-state-second.json"))).toBe(true);
   });
 
-  test("test_origin_url_with_a_comma_is_rejected_and_the_sprite_removed", () => {
+  test.each([
+    ["https://github.com/o/r.git?token=abc", "origin URL contains a query or fragment"],
+    ["https://github.com/o/r.git#abc", "origin URL contains a query or fragment"],
+  ])("test_origin_url_%s_is_rejected", (url, message) => {
+    run("git", ["-C", dir, "remote", "add", "origin", url]);
+    const result = invoke("create");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(existsSync(log), "a rejected origin URL must never call Sprite").toBe(false);
+  });
+
+  test.each([
+    ["ssh://git@github.com/o/r.git", "ssh://git@github.com/o/r.git"],
+    ["ssh://git:pw@github.com/o/r.git", "ssh://git@github.com/o/r.git"],
+    ["https://token@github.com/o/r.git", "https://github.com/o/r.git"],
+  ])("test_origin_url_%s_keeps_only_a_username_for_ssh", (url, expected) => {
+    run("git", ["-C", dir, "remote", "add", "origin", url]);
+    invoke("create");
+    const exec = calls().find((a) => a[2] === "exec")!;
+    expect(exec[exec.indexOf("--env") + 1]).toContain(`ORCA_ORIGIN_URL=${expected}`);
+  });
+
+  test("test_origin_url_with_a_comma_is_rejected_before_any_sprite_exists", () => {
     run("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r,x.git"]);
     const result = invoke("create");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("origin URL contains a comma");
-    expect(calls().map((a) => a[2])).not.toContain("exec");
-    expect(existsSync(join(dir, "mock-name"))).toBe(false);
+    expect(existsSync(log), "a rejected origin URL must never call Sprite").toBe(false);
   });
 
   test("test_ambiguous_creation_failure_keeps_the_sprite_identity_for_recovery", () => {

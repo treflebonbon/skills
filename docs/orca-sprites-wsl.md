@@ -15,7 +15,7 @@ Orca 1.4.265 と、認証済みの `Ubuntu-24.04` WSL ディストリビュー�
 
 ## 何が Sprite に届くか
 
-手元のリポジトリの現在のブランチ、ローカルのブランチ（未 push のコミットを含む）、タグが git bundle で届きます。`origin` の URL は、認証情報を除いて設定します。Git・Claude・Codex の認証情報は渡しません（[ADR 0009](adr/0009-sprites-recipe-handles-no-secrets.md)）。Sprite 側の Orca は `origin/HEAD` からワークスペースを作るので、作成スクリプトは `origin/HEAD` を、作成画面で選んだ起点の SHA に固定したローカルブランチ `orca-base` に向けます。Sprite のプロジェクトルートは起点の SHA で detached にします。Orca は、プロジェクトルートでチェックアウト中のブランチ上にワークスペースを作れないためです。未コミットの変更は届きません。
+手元のリポジトリの現在のブランチ、ローカルのブランチ（未 push のコミットを含む）、タグが git bundle で届きます。作成画面で選んだ起点の SHA も含めるので、リモート追跡ブランチの先端だけが指す commit でも届きます（リモート追跡 ref そのものは送りません）。`origin` の URL は、認証情報を除いて設定します。ssh はユーザー名（`git@` など）だけを残し、それ以外はユーザー情報をすべて除きます。クエリやフラグメントを含む URL、コンマを含む URL は、Sprite を作る前に拒否します。Git・Claude・Codex の認証情報は渡しません（[ADR 0009](adr/0009-sprites-recipe-handles-no-secrets.md)）。Sprite 側の Orca は `origin/HEAD` からワークスペースを作るので、作成スクリプトは `origin/HEAD` を、作成画面で選んだ起点の SHA に固定したローカルブランチ `orca-base` に向けます。Sprite のプロジェクトルートは起点の SHA で detached にします。Orca は、プロジェクトルートでチェックアウト中のブランチ上にワークスペースを作れないためです。未コミットの変更は届きません。
 
 ## 作成後に人が行うこと
 
@@ -46,4 +46,4 @@ GitHub を読めない場合は、インストール済みの Orca の `resource
 3. `sprite -o <org> list` に `name` が出ないことを確認します。
 4. 記録を Git 管理ディレクトリの外へ退避します。退避後に次の作成へ進めます。
 
-`list` に `name` がなく `created` が `false` の場合、作成が途中で終わった可能性があります。数分後に再度 `list` で不在を確認してから退避します。
+`list` に `name` がない場合は、`info` と `destroy` を省いて手順 4 に進みます。`created` が `true` でも、Orca の操作が終わった後に不在を確認できたなら、削除は済んでいます。削除後の `list` が通信エラーで確認に失敗し、記録だけが残った状態です。`created` が `false` の場合は、作成が途中で終わった可能性があります。数分後に再度 `list` で不在を確認してから退避します。
