@@ -3,18 +3,18 @@ set -euo pipefail
 umask 077
 
 fail() {
-  printf '[sprites-pilot] %s\n' "$*" >&2
+  printf '[sprites] %s\n' "$*" >&2
   exit 1
 }
 
 mode=$1
-[[ ${ORCA_VM_MODE:-} == "$mode" && ${ORCA_RECIPE_ID:-} == sprites-wsl-pilot ]] ||
+[[ ${ORCA_VM_MODE:-} == "$mode" && ${ORCA_RECIPE_ID:-} == sprites-wsl ]] ||
   fail 'Orca recipe context does not match this operation'
 git_dir=$(git rev-parse --absolute-git-dir)
-config="$git_dir/orca-sprites-pilot.json"
-state="$git_dir/orca-sprites-pilot-state.json"
-sprite_cli=${ORCA_SPRITES_PILOT_CLI:-sprite}
-exec 9>"$git_dir/orca-sprites-pilot.lock"
+config="$git_dir/orca-sprites.json"
+state="$git_dir/orca-sprites-state.json"
+sprite_cli=${ORCA_SPRITES_CLI:-sprite}
+exec 9>"$git_dir/orca-sprites.lock"
 flock -n 9 || fail 'another Sprite operation is running'
 
 sp() { "$sprite_cli" -o "$org" "$@"; }
@@ -40,7 +40,7 @@ destroy_sprite() {
   case "$status" in
   1)
     if [[ $create_confirmed != true ]]; then
-      printf '[sprites-pilot] creation outcome could not be confirmed for %s in %s\n' "$name" "$org" >&2
+      printf '[sprites] creation outcome could not be confirmed for %s in %s\n' "$name" "$org" >&2
       return 1
     fi
     return 0
@@ -59,7 +59,7 @@ cleanup_failed_create() {
     if destroy_sprite; then
       rm -- "$state"
     else
-      printf '[sprites-pilot] cleanup could not be confirmed for %s in %s\n' "$name" "$org" >&2
+      printf '[sprites] cleanup could not be confirmed for %s in %s\n' "$name" "$org" >&2
     fi
   fi
 }
@@ -75,33 +75,42 @@ emit_result() {
 }
 
 remote() {
-  local remote_script
+  local remote_script env bundle bundle_path origin_url
   remote_script="$(dirname -- "${BASH_SOURCE[0]}")/sprites-remote.sh"
-  sp exec -s "$name" --no-port-forward \
-    --file "$remote_script:/tmp/orca-sprites-pilot.sh" \
-    --env "PILOT_REF=$ref,PILOT_SHA=$sha,PILOT_URL=$url" \
-    -- /bin/bash /tmp/orca-sprites-pilot.sh "$1" </dev/null
+  local args=(--file "$remote_script:/tmp/orca-sprites.sh")
+  env="ORCA_BASE_SHA=$sha,SPRITES_URL=$url"
+  if [[ $1 == create ]]; then
+    bundle="$git_dir/orca-sprites-$name.bundle"
+    bundle_path="/tmp/orca-sprites-$name.bundle"
+    git bundle create "$bundle" --all >/dev/null 2>&1 || fail 'could not bundle the local repository'
+    # Strip credentials from the URL so none reaches the Sprite.
+    origin_url=$(git remote get-url origin 2>/dev/null | sed -E 's#//[^/@]*@#//#' || true)
+    args+=(--file "$bundle:$bundle_path")
+    env+=",ORCA_BUNDLE=$bundle_path,ORCA_ORIGIN_URL=$origin_url"
+  fi
+  local status=0
+  sp exec -s "$name" --no-port-forward "${args[@]}" --env "$env" \
+    -- /bin/bash /tmp/orca-sprites.sh "$1" </dev/null || status=$?
+  [[ -z ${bundle:-} ]] || rm -f -- "$bundle"
+  return "$status"
 }
 
 write_state() {
-  jq -n --arg org "$org" --arg name "$name" --arg ref "$ref" --arg sha "$sha" \
+  jq -n --arg org "$org" --arg name "$name" --arg sha "$sha" \
     --arg instance "$instance" --argjson created "$create_confirmed" \
-    '{org:$org, name:$name, ref:$ref, sha:$sha, instance:$instance, created:$created}' >"$state.tmp"
+    '{org:$org, name:$name, sha:$sha, instance:$instance, created:$created}' >"$state.tmp"
   mv -- "$state.tmp" "$state"
 }
 
 if [[ $mode == create ]]; then
-  [[ -f $config ]] || fail 'pilot target is unset; configure the approved organization, ref and SHA'
-  [[ ! -e $state ]] || fail 'the pilot already has an active or unconfirmed Sprite'
+  [[ -f $config ]] || fail 'Sprite organization is unset; write {"org": "<Fly.io organization>"} to the Git directory orca-sprites.json'
+  [[ ! -e $state ]] || fail 'this repository already has an active or unconfirmed Sprite'
   org=$(jq -er '.org | strings | select(test("^[a-zA-Z0-9][a-zA-Z0-9_-]*$"))' "$config")
-  ref=$(jq -er '.ref | strings | select(test("^refs/heads/[A-Za-z0-9_./-]+$"))' "$config")
-  git check-ref-format "$ref" || fail 'invalid public Git ref'
-  sha=$(jq -er '.sha | strings | select(test("^[a-f0-9]{40}$"))' "$config")
   instance=${ORCA_VM_INSTANCE_ID:-}
-  [[ -z ${ORCA_REPO_REF_HEAD:-} || $ORCA_REPO_REF_HEAD == "$sha" ]] ||
-    fail 'requested Orca base SHA differs from the approved public SHA'
+  sha=${ORCA_REPO_REF_HEAD:-$(git rev-parse HEAD)}
+  [[ $sha =~ ^[a-f0-9]{40}$ ]] || fail 'invalid base SHA'
   uuid=$(cat /proc/sys/kernel/random/uuid)
-  name="orca-skills-pilot-${uuid//-/}"
+  name="orca-skills-${uuid//-/}"
   name=${name:0:34}
   status=0
   list_name || status=$?
@@ -125,21 +134,20 @@ fi
 case "$mode" in suspend | resume | destroy) ;; *) fail 'unknown lifecycle operation' ;; esac
 payload=$(cat)
 jq -e --arg mode "$mode" --arg instance "${ORCA_VM_INSTANCE_ID:-}" '
-  .schemaVersion == 1 and .mode == $mode and .recipeId == "sprites-wsl-pilot"
+  .schemaVersion == 1 and .mode == $mode and .recipeId == "sprites-wsl"
   and (.instanceId // "") == $instance
 ' >/dev/null <<<"$payload" || fail 'lifecycle payload does not match Orca context'
 if [[ ! -f $state ]]; then
-  [[ $mode == destroy ]] || fail 'pilot Sprite state is missing'
+  [[ $mode == destroy ]] || fail 'Sprite state is missing'
   printf '{"ok":true}\n'
   exit 0
 fi
 org=$(jq -er '.org' "$state")
 name=$(jq -er '.name' "$state")
-ref=$(jq -er '.ref' "$state")
 sha=$(jq -er '.sha' "$state")
 instance=$(jq -er '.instance' "$state")
 create_confirmed=$(jq -r '.created' "$state")
-[[ $instance == "${ORCA_VM_INSTANCE_ID:-}" ]] || fail 'pilot state belongs to a different Orca instance'
+[[ $instance == "${ORCA_VM_INSTANCE_ID:-}" ]] || fail 'Sprite state belongs to a different Orca instance'
 jq -e --arg name "$name" --arg org "$org" --arg mode "$mode" '
   if .recipeResult == null then $mode == "destroy"
   else .recipeResult.userData.resourceId == $name and .recipeResult.userData.org == $org end
@@ -149,10 +157,10 @@ if [[ $mode == destroy ]]; then
   destroy_sprite || fail "could not confirm removal of $name in $org"
   rm -- "$state"
 elif [[ $mode == suspend ]]; then
-  read_info || fail 'could not verify the pilot Sprite'
+  read_info || fail 'could not verify the Sprite'
   remote suspend >/dev/null
 else
-  read_info || fail 'could not verify the pilot Sprite'
+  read_info || fail 'could not verify the Sprite'
   pairing=$(remote resume) || fail 'could not restart the Orca service'
   emit_result "$pairing"
   exit 0
