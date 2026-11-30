@@ -10,29 +10,23 @@ CLI の子プロセスには package 内の必要な実体を絶対パスで渡�
 
 ## Git context の Interface
 
-`treflebonbon_skills.git_context` は Nix 非依存の read-only module である。
+[`lib/bun/git-context.ts`](../lib/bun/git-context.ts) は Nix 非依存の read-only module である。`codex-reviewer`、`codex-worktree`、devShell の準備用 module が共通で利用する。
 
-```python
-from treflebonbon_skills.git_context import InvalidContext, Repository, git_environment
+```ts
+import { gitEnvironment, InvalidContext, Repository } from "./git-context.ts";
 
-repository = Repository.discover(path, linked_only=True)
-root = repository.root
-git_dir = repository.git_dir
-common_dir = repository.common_dir
-identity = repository.identity()
-repository.check_unchanged(identity)
-environment = git_environment()
+const repository = Repository.discover(path, { linkedOnly: true });
+const { root, gitDir, commonDir } = repository;
+const identity = repository.identity();
+repository.checkUnchanged(identity);
+const environment = gitEnvironment();
 ```
 
-- `Repository.discover(directory, linked_only=False, *, allow_gitfile=False)` は実際の repository root、worktree 固有 Git dir、common Git dir を絶対パスで返す。
-- `linked_only=True` は primary checkout と unlinked gitfile を拒否する。linked worktree では `.git` pointer、gitdir の `commondir`、`common/worktrees` の所属、gitdir の back-pointer をすべて照合する。
-- `identity()` は common Git dir の path・device・inode を返す。`check_unchanged(identity)` は ownership chain と同一性を再検証する。
-- `git_environment()` は呼び出し元の `GIT_*` をすべて除去する。内部の `git rev-parse` は optional lock を無効にする。
-- Git metadata を解決できない場合は `InvalidContext` を返す。呼び出し元は権限を広げず処理を止める。
-
-### TypeScript module への引継ぎ
-
-reviewer の移行（#40）と devShell の準備用 module（#43）は、共通の [`lib/bun/git-context.ts`](../lib/bun/git-context.ts) を利用する。`Repository.discover(directory, { linkedOnly, allowGitfile })` は上記と同じ許可条件で `root`、`gitDir`、`commonDir` を返す。`gitEnvironment()`、`identity()`、`checkUnchanged(saved)`、`InvalidContext` が既存の環境除去・同一性・拒否の契約を引き継ぐ。
+- `Repository.discover(directory, { linkedOnly = false, allowGitfile = false })` は実際の repository root、worktree 固有 Git dir、common Git dir を絶対パスで返す。
+- `linkedOnly: true` は primary checkout と unlinked gitfile を拒否する。linked worktree では `.git` pointer、gitdir の `commondir`、`common/worktrees` の所属、gitdir の back-pointer をすべて照合する。
+- `identity()` は common Git dir の path・device・inode を返す。`checkUnchanged(identity)` は ownership chain と同一性を再検証する。
+- `gitEnvironment()` は呼び出し元の `GIT_*` をすべて除去する。内部の `git rev-parse` は optional lock を無効にする。
+- Git metadata を解決できない場合は `InvalidContext` を投げる。呼び出し元は権限を広げず処理を止める。
 
 `GitIdentity` の保存形式は `{ common_dir, device, inode }`。device と inode は安全に表現できる範囲で `number`、それを超える場合は `bigint` で保持する。保存と読込みには既存の `strictJSON` と `parseStrictJSON` を使うと、旧 Python と同じ JSON 整数の形式を保てる。`codex-worktree` と package の `devshell-env` は TypeScript module を使い、`codex-reviewer` も TypeScript module を使う。 [raw Codex の必要条件](raw-codex-isolation.md#必要な環境)
 
