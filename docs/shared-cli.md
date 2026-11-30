@@ -1,12 +1,12 @@
 # 共用 CLI と Git context
 
-この package は、共用 CLI と Git metadata の読取りを所有する。実装は `bin/`、`lib/bun/` と `lib/python/treflebonbon_skills/` にあり、dotfiles や Nix の checkout は参照しない。
+この package は、共用 CLI と Git metadata の読取りを所有する。実装は `bin/` と `lib/bun/` にあり、dotfiles や Nix の checkout は参照しない。
 
 ## package 内のパス
 
 `bin/` が runtime の `PATH` に入ることを前提にしない。skill から呼び出す場合は、実際に読み込まれた `SKILL.md` の絶対パスを解決し、標準配置 `skills/<name>/SKILL.md` の package root を `Path(skill_path).resolve().parents[2]` で求めてから、`<package root>/bin/<command>` を絶対パスで実行する。カレントディレクトリ、旧 `~/.agents/skills/`、dotfiles checkout から root を推定しない。
 
-Python の共用 module を使う package 内の実装は、読み込まれた実体の位置から `lib/python` を絶対パスで追加して import する。macOS の `codex-reviewer` はこの方法を使い、`python3 -I` で起動する。CLI の子プロセスには package 内の必要な実体を絶対パスで渡す。外部ツールは OS の公式配布方法で導入し、必要な CLI が `PATH` にない場合は対象の処理を開始しない。
+CLI の子プロセスには package 内の必要な実体を絶対パスで渡す。外部ツールは OS の公式配布方法で導入し、必要な CLI が `PATH` にない場合は対象の処理を開始しない。
 
 ## Git context の Interface
 
@@ -34,7 +34,7 @@ environment = git_environment()
 
 reviewer の移行（#40）と devShell の準備用 module（#43）は、共通の [`lib/bun/git-context.ts`](../lib/bun/git-context.ts) を利用する。`Repository.discover(directory, { linkedOnly, allowGitfile })` は上記と同じ許可条件で `root`、`gitDir`、`commonDir` を返す。`gitEnvironment()`、`identity()`、`checkUnchanged(saved)`、`InvalidContext` が既存の環境除去・同一性・拒否の契約を引き継ぐ。
 
-`GitIdentity` の保存形式は `{ common_dir, device, inode }`。device と inode は安全に表現できる範囲で `number`、それを超える場合は `bigint` で保持する。保存と読込みには既存の `strictJSON` と `parseStrictJSON` を使うと、旧 Python と同じ JSON 整数の形式を保てる。`codex-worktree` と package の `devshell-env` は TypeScript module を使い、`codex-reviewer` は Linux／WSL2 で TypeScript module、macOS で現行の Python module を使う。 [raw Codex の必要条件](raw-codex-isolation.md#必要な環境)
+`GitIdentity` の保存形式は `{ common_dir, device, inode }`。device と inode は安全に表現できる範囲で `number`、それを超える場合は `bigint` で保持する。保存と読込みには既存の `strictJSON` と `parseStrictJSON` を使うと、旧 Python と同じ JSON 整数の形式を保てる。`codex-worktree` と package の `devshell-env` は TypeScript module を使い、`codex-reviewer` も TypeScript module を使う。 [raw Codex の必要条件](raw-codex-isolation.md#必要な環境)
 
 [比較用 corpus](../tests/fixtures/git-context-python.json) は `940f25e4ae102b2ccd4b58408e85cf8411750544` の Python module と一時 worktree fixture に固定して採取した。物理パスは一時 root からの相対値に正規化し、device と inode は実ファイルの値との一致を記録した。`lib/bun/run test tests/bun/git-context.test.ts` で、固定した 21 ケースの戻り値と拒否を比較できる。
 
@@ -50,7 +50,7 @@ reviewer の移行（#40）と devShell の準備用 module（#43）は、共通
 | `serve-local` | Bash、Bun 1.4.4+ | `serve-local <document-root> <port>` で専用 root を `127.0.0.1` のみへ配信する。port `0` は OS が空きを選び、listen 後に `{root,url}` の JSON を1行出す。foreground の process を runtime の session handle で管理する。GET/HEAD、通常ファイルと `index.html`、directory の末尾 `/` redirect を扱い、root 外の参照と index のない directory は404。追加 install と payload 書込みは不要。 |
 | `orca-worker-readiness` | Bash、Bun 1.4.4+、Git | `record <file> --task --dispatch --assignee` は worker 自身の checkout（cwd、physical root、branch、HEAD、Git dir、common dir）を `orca-worker-readiness-observation/v1` として新規ファイルへ記録し、既存ファイルを上書きしない。`verify <file> --worktree --branch --head --task --dispatch --assignee` は親が独立に取得した割当先の Git metadata と native ID を観測と照合し、不一致・欠落・不正な入力・primary checkout を拒否する。Git metadata の取得では ambient `GIT_*` を除く。 |
 | `orca-send` | Bash、Bun 1.4.4+、選択済み Orca CLI | UTF-8 本文ファイルを最大 8 KiB まで読み、空本文・NUL・不正 UTF-8・重複 body 引数を拒否する。`--body` は shell を通さず literal のまま一度だけ渡す。本文は Orca CLI の argv に入るため、同一 host 上の process から見える可能性がある。 |
-| `codex-reviewer` | Bash、Git、Codex CLI。Linux／WSL2 は Bun 1.4.4+ と明示準備した[ホスト launcher](raw-codex-host-launcher.md)、macOS は Python 3.9+ | linked worktree だけを受け入れ、`-C <root>` で起動する。worktree 固有 Git dir と common Git dir だけを、選択した既存 profile の read-only filesystem 許可として渡す。 |
+| `codex-reviewer` | Bash、Git、Codex CLI。Bun 1.4.4+ と明示準備した[ホスト launcher](raw-codex-host-launcher.md)（Linux／WSL2 と macOS arm64） | linked worktree だけを受け入れ、`-C <root>` で起動する。worktree 固有 Git dir と common Git dir だけを、選択した既存 profile の read-only filesystem 許可として渡す。 |
 
 `git-push-topic` と `git-push-reviewed` は実際の push を行う入口であり、検証では mock のみを使う。`gh-review-thread reply-resolve` と `orca-send` も外部への書込みを行うため、skill とその利用者が通常の承認契約を確認してから実行する。
 
@@ -74,7 +74,7 @@ CodeRabbit の `head_evidence` は、サマリーで見つけた HEAD を `{sour
 
 通常起動は `dotfiles-secure`を選択する。引数で `-C`、worktree、sandbox、profile、remote、権限変更を指定することはできない。`-c` / `--config` は model 関連 key だけを許可し、`--` の後は Codex に positional arguments として渡す。
 
-公開入口 `bin/codex-reviewer` が OS で振り分ける。Linux／WSL2 は `lib/bun/codex-reviewer.ts` を[ホスト launcher](raw-codex-host-launcher.md)から起動し、同じ PID で Codex を `exec` する。launcher が未準備または不一致なら Python に戻らず、`bin/prepare-codex-launcher` の明示実行を案内して終了コード1で停止する。macOS は ADR 0007 に従い Python の経路を使う。両経路の argv と拒否は、移行前に採取した `tests/fixtures/codex-reviewer-python.json` と照合する。 [ADR 0007](adr/0007-macos-retained-python-path.md)
+公開入口 `bin/codex-reviewer` は、すべての OS で `lib/bun/codex-reviewer.ts` を[ホスト launcher](raw-codex-host-launcher.md)から起動し、同じ PID で Codex を `exec` する。launcher が未準備または不一致なら Python に戻らず、`bin/prepare-codex-launcher` の明示実行を案内して終了コード1で停止する。argv と拒否は、移行前に採取した `tests/fixtures/codex-reviewer-python.json` と照合する。macOS の終了保証は準備子の process group までで、Linux／WSL2 とは異なる。 [ADR 0008](adr/0008-macos-process-group-containment.md)
 
 この起動は linked worktree の正確な Git metadata に read-only access を加える。profile 欠損や実効性の preflight は行わず、Codex の起動失敗をそのまま返す。別 profile や通常起動へ切り替えない。Codex の秘密情報は隔離しない。
 

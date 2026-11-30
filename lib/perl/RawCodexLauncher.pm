@@ -15,9 +15,11 @@ use JSON::PP qw(decode_json encode_json);
 use POSIX qw(uname);
 
 my $payload = abs_path(dirname(__FILE__) . '/../..');
-my @sources = qw(bun-exec-pid-namespace.c bun-exec-launcher.c);
+my $darwin = $^O eq 'darwin';
+my @sources = $darwin ? qw(bun-exec-darwin-launcher.c bun-exec-launcher.c) : qw(bun-exec-pid-namespace.c bun-exec-launcher.c);
 my @tools = qw(/usr/bin/unshare /usr/bin/true /usr/bin/systemd-run);
-my $architecture = { x86_64 => 'x64', aarch64 => 'arm64' }->{(uname())[4]};
+my $architecture = $darwin ? { arm64 => 'arm64' }->{(uname())[4]}
+    : { x86_64 => 'x64', aarch64 => 'arm64' }->{(uname())[4]};
 my $prepare = 'prepare-codex-launcher';
 
 sub read_bytes {
@@ -38,7 +40,7 @@ sub cache_directory {
     my ($canonical) = $base =~ m{\A(/[^/]+(?:/[^/]+)*)\z};
     die "XDG_CACHE_HOME は正規の絶対 path が必要です\n"
         unless defined($canonical) && $canonical !~ m{/(?:\.|\.\.)(?:/|\z)};
-    my $directory = "$canonical/treflebonbon-skills/raw-codex-launcher/$source_hash-linux-$architecture";
+    my $directory = "$canonical/treflebonbon-skills/raw-codex-launcher/$source_hash-$^O-$architecture";
     die "launcher は plugin payload 外に準備してください\n" if index($directory, "$payload/") == 0;
     return $directory;
 }
@@ -68,12 +70,19 @@ sub read_artifact {
         unless $info[4] == $< && ($info[2] & 07777) == 0700;
     my $record = decode_json(read_bytes("$directory/build.json", 4096, 0600));
     my $binary = read_bytes("$directory/launcher", 8 * 1024 * 1024, 0500);
-    my ($type, $machine) = unpack('x16vv', $binary);
-    die "対象 architecture の ELF 実行体が必要です\n" unless length($binary) >= 64 &&
-        substr($binary, 0, 7) eq "\x7fELF\x02\x01\x01" &&
-        ($type == 2 || $type == 3) && $machine == ($architecture eq 'x64' ? 62 : 183);
+    if ($darwin) {
+        # 64-bit Mach-O（MH_MAGIC_64）で CPU_TYPE_ARM64。
+        my ($magic, $cpu) = unpack('VV', $binary);
+        die "対象 architecture の Mach-O 実行体が必要です\n" unless length($binary) >= 32 &&
+            $magic == 0xfeedfacf && $cpu == 0x0100000c;
+    } else {
+        my ($type, $machine) = unpack('x16vv', $binary);
+        die "対象 architecture の ELF 実行体が必要です\n" unless length($binary) >= 64 &&
+            substr($binary, 0, 7) eq "\x7fELF\x02\x01\x01" &&
+            ($type == 2 || $type == 3) && $machine == ($architecture eq 'x64' ? 62 : 183);
+    }
     die "launcher の source、実行体または環境が記録と一致しません\n" unless ref($record) eq 'HASH' &&
-        ($record->{version} // '') eq '1' && ($record->{platform} // '') eq 'linux' &&
+        ($record->{version} // '') eq '1' && ($record->{platform} // '') eq $^O &&
         ($record->{arch} // '') eq $architecture && ($record->{sourceHash} // '') eq $source_hash &&
         ($record->{binaryHash} // '') eq sha256_hex($binary);
     return $binary;
@@ -88,7 +97,7 @@ sub write_bytes {
 
 sub build {
     my ($directory, $source_hash, $sources) = @_;
-    require 'syscall.ph';
+    require 'syscall.ph' unless $darwin;
     umask(0077);
     my $parent = dirname($directory);
     check_directories($parent, 1);
@@ -100,18 +109,28 @@ sub build {
             my $artifact = "$temporary/artifact";
             my $binary = "$artifact/launcher";
             local $ENV{TMPDIR} = $temporary;
-            system('cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-DRAW_HOST_LAUNCHER',
-                qq(-DPROCESS_PROOF_UNSHARE="$tools[0]"), qq(-DPROCESS_PROOF_TRUE="$tools[1]"),
-                qq(-DPROCESS_PROOF_SYSTEMD_RUN="$tools[2]"), "$temporary/$sources[0]", '-o', $binary) == 0
+            my @cc = ('cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror');
+            push @cc, '-DRAW_HOST_LAUNCHER', qq(-DPROCESS_PROOF_UNSHARE="$tools[0]"), qq(-DPROCESS_PROOF_TRUE="$tools[1]"),
+                qq(-DPROCESS_PROOF_SYSTEMD_RUN="$tools[2]") unless $darwin;
+            system(@cc, "$temporary/$sources[0]", '-o', $binary) == 0
                 or die "導入済みの cc と OS の C header/library で launcher をビルドできません\n";
             chmod(0500, $binary) == 1 or die "chmod launcher: $!\n";
-            write_bytes("$artifact/build.json", encode_json({ version => 1, platform => 'linux',
+            write_bytes("$artifact/build.json", encode_json({ version => 1, platform => $^O,
                 arch => $architecture, sourceHash => $source_hash,
                 binaryHash => sha256_hex(read_bytes($binary, 8 * 1024 * 1024, 0500)) }) . "\n");
             read_artifact($artifact, $source_hash);
-            # RENAME_NOREPLACE protects even an empty generation published by another process.
-            syscall(&SYS_renameat2, -100, $artifact, -100, $directory, 1) == 0 || $! == EEXIST
-                or die "launcher cache の排他的な公開に失敗しました: $!\n";
+            if ($darwin) {
+                # renameat2 がないので、directory を排他的に作ってから build.json を最後に置く。
+                # 他の prepare が先に作った場合は、完成後の再検査で判定する。
+                if (mkdir($directory, 0700)) {
+                    rename("$artifact/launcher", "$directory/launcher") or die "launcher cache の公開に失敗しました: $!\n";
+                    rename("$artifact/build.json", "$directory/build.json") or die "launcher cache の公開に失敗しました: $!\n";
+                } elsif ($! != EEXIST) { die "launcher cache の公開に失敗しました: $!\n"; }
+            } else {
+                # RENAME_NOREPLACE protects even an empty generation published by another process.
+                syscall(&SYS_renameat2, -100, $artifact, -100, $directory, 1) == 0 || $! == EEXIST
+                    or die "launcher cache の排他的な公開に失敗しました: $!\n";
+            }
             1;
         } ? '' : $@;
         remove_tree($temporary);
@@ -137,6 +156,11 @@ sub sealed_memfd {
 sub launch {
     my ($directory, $source_hash, @arguments) = @_;
     my $binary = read_artifact($directory, $source_hash);
+    if ($darwin) {
+        # macOS には sealed memfd がない。read_artifact が digest・所有者・mode を検査した後に path で exec する。
+        exec {"$directory/launcher"} 'raw-codex-launcher', "$payload/lib/bun/run", @arguments;
+        die "exec launcher: $!\n";
+    }
     my $snapshot = sealed_memfd('raw-codex-launcher', $binary, 0);
     # Carry internal paths out of band so they do not take space from caller argv at exec.
     my $context = sealed_memfd('raw-codex-context', join("\0", "$payload/lib/bun/run",
@@ -149,7 +173,7 @@ sub launch {
 sub entry {
     my ($mode, @arguments) = @_;
     eval {
-        die "Linux x64 / arm64 が必要です\n" unless $^O eq 'linux' && $architecture;
+        die "Linux x64 / arm64 または macOS arm64 が必要です\n" unless ($^O eq 'linux' || $darwin) && $architecture;
         die "使い方: $prepare\n" if $mode eq 'prepare' && @arguments;
         die "使い方: codex-launcher <prepare.ts> [args...]\n" if $mode eq 'launch' && !@arguments;
         my @contents = map { read_bytes("$payload/tests/fixtures/$_", 1024 * 1024, undef) } @sources;

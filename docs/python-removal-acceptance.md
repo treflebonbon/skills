@@ -1,6 +1,6 @@
 # Python 実行依存の撤去: 受入の整理（#51）
 
-[#29](https://github.com/treflebonbon/skills/issues/29) の受入条件に、#51 時点の証拠を対応付ける。**#29 は未完了**。残りは [#156](https://github.com/treflebonbon/skills/issues/156)（macOS 15 の旧 Python）と [#159](https://github.com/treflebonbon/skills/issues/159)（raw launcher 実証の supervisor）。
+[#29](https://github.com/treflebonbon/skills/issues/29) の受入条件に、#51 時点の証拠を対応付ける。#159 は #162 で完了した。残りの [#156](https://github.com/treflebonbon/skills/issues/156)（macOS 15 の旧 Python）は、macOS の旧 reviewer と専用テストの撤去と、再混入を止める静的検査で受け入れる。macOS 15 での実測は `ci.yml` の `macos-15` の結果で確認する（本文書の記録時点では未確認）。
 
 ## 対応環境と必要なツール
 
@@ -9,7 +9,7 @@
 | Bun | 1.4.4 以上（CI と各 proof 文書の基準。下限未満の拒否は `typescript-evidence` の旧版 job で確認） |
 | OS / architecture | Linux x86_64・aarch64、macOS aarch64、WSL2。raw isolation は Linux／WSL2 のみ |
 | 追加ツール | Node.js 20.19+、npm、Bats 1.x、`jq`。raw Bats は Nix store の `unshare`・`setpriv`・`ip`・`bwrap` と Nix でビルドした raw launcher |
-| macOS だけ Python 3 | `bin/codex-reviewer` の darwin 分岐と `test:macos-python`（ADR 0007） |
+| Python 3 | 不要（#156 で macOS の旧 reviewer を撤去。ADR 0008） |
 
 ## 撤去したもの
 
@@ -22,18 +22,21 @@
 
 | #29 の受入条件 | 状態 | 証拠・残り |
 | --- | --- | --- |
-| 通常利用・開発・検証から Python 実行依存が解消 | **一部** | macOS の旧 reviewer（#156）と raw launcher 実証の supervisor（#159）が残る |
-| 先行実証 5 境界の記録 | 受入済み（#33 ほか） | `docs/bun-*-proof.md`。macOS 分は #156 |
+| 通常利用・開発・検証から Python 実行依存が解消 | **受入済み（macOS 実測は CI 待ち）** | #159 は #162、macOS の旧 reviewer は #156 で撤去 |
+| 先行実証 5 境界の記録 | 受入済み（#33 ほか） | `docs/bun-*-proof.md`。macOS 分は #156（ADR 0008）|
+
 | 公開 CLI の互換性 | 受入済み | 各 `docs/bun-*-proof.md` と `*-python.json` corpus。macOS の reviewer は旧 Python のまま |
 | 比較用 corpus と旧記録の検査 | 受入済み | `tests/fixtures/*-python.json`。旧 Python との実行比較は撤去し固定 assertion に置換（同等性は corpus 側の証拠に依存） |
-| Git metadata・policy・権限・隔離の維持 | Linux／WSL2 は受入済み | raw Bats を実 launcher で実行（下記）。macOS は #156 |
+| Git metadata・policy・権限・隔離の維持 | Linux／WSL2 は受入済み | raw Bats を実 launcher で実行（下記）。macOS は準備子の process group まで（ADR 0008） |
 | docstring 診断・専用テスト・入口の撤去 | **受入済み** | 本変更 |
-| Python なしで型検査・通常入口・Node/Bats | **一部** | 下記。ただし #159 のテストは Python を使う |
-| payload へ書き込まない | 受入済み | `tests/bun/package-contract*.test.ts`。macOS の Python 版は `test_python_launcher_payload_immutability.py` が残る |
+| Python なしで型検査・通常入口・Node/Bats | **受入済み** | 静的検査 `test_repo_owned_executables_never_launch_python`（#156）。下記の mask 実行は #51 時点の記録 |
+| payload へ書き込まない | 受入済み | `tests/bun/package-contract*.test.ts`。macOS の Python 版（`test_python_launcher_payload_immutability.py`）は #156 で撤去 |
 | Bun・OS・ツール・外部切替の文書化 | 本文書と各 proof | 下記 |
 | 実 CLI・実セッション・browser 受入の区別 | 変更なし | `docs/verification.md` |
 
-## Python を隠した環境での実行（WSL2 x86_64、Bun 1.4.4）
+## Python を隠した環境での実行（#51 時点、WSL2 x86_64、Bun 1.4.4）
+
+#156 以降は、静的検査が Python の再混入を止める。以下は #51 時点の記録で、#156 では再実行していない。
 
 全 interpreter（`/usr/bin/python3*` と Nix store の python）を mount namespace でマスクして実行した。
 
@@ -52,6 +55,8 @@
 - `npm run report:docstrings` の呼出しは廃止。pre-commit の `docstrings` job は消えた。
 - dotfiles・flake 側の調査は #51 では実施していない（未確認）。
 
-## #156 完了時の撤去対象
+## #156 で撤去したもの
 
-`lib/python/`、`bin/codex-reviewer` の darwin 分岐、`tests/cli/test_*.py` と `tests/cli/__init__.py`、`development/macos-python-tests.mjs`、`package.json` の `test:macos-python`、`lefthook.yml` の pre-push、README と `docs/verification.md` の macOS 注記。
+`lib/python/`、`bin/codex-reviewer` の darwin 分岐、`tests/cli/*.py` と `tests/cli/__init__.py`、`development/macos-python-tests.mjs`、`package.json` の `test:macos-python`、`lefthook.yml` の pre-push の呼出し、README と `docs/verification.md` の macOS 注記。
+
+再混入は `tests/bun/package-contract.test.ts` の静的検査が止める。追跡された `*.py`（`tests/` 配下を含む）、python の shebang、起動面（`bin/`、`lib/`、`development/` の非テスト、`skills/**/scripts`、`package.json`、`lefthook.yml`、`.github/workflows`、`nix/`）での python の起動を検出し、許可リストは持たない。stub を書く `tests/**` の `.test.ts` と `.bats`、`*-python.json`、`docs/`、`skills/*/evals/` は対象外とする。

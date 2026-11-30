@@ -2,8 +2,4 @@
 set -euo pipefail
 
 package_root="$(cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-# macOS 15 は Python の起動経路に据え置く（ADR 0007）。Linux／WSL2 は Python に戻らない。
-if [[ "$OSTYPE" == darwin* ]]; then
-  exec python3 -I -B "$package_root/lib/python/treflebonbon_skills/codex_reviewer.py" "$@"
-fi
 exec "$package_root/bin/codex-launcher" "$package_root/lib/bun/codex-reviewer.ts" "$@"

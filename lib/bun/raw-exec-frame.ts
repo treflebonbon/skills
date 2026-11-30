@@ -2,6 +2,8 @@ import { readFileSync, writeSync } from "node:fs";
 import { decodeSurrogateEscape } from "./devshell-environment.ts";
 
 export function rawArguments(): string[] {
+  // macOS には /proc がない。旧 Python の corpus に非 UTF-8 の argv はないので、Bun が解釈した argv を使う。
+  if (process.platform === "darwin") return process.argv.slice(2);
   const argv = decodeSurrogateEscape(readFileSync("/proc/self/cmdline")).split("\0");
   argv.pop();
   return argv.slice(argv.length - (process.argv.length - 2));
