@@ -21,15 +21,23 @@ export function encodeSurrogateEscape(value: string): Buffer {
   return Buffer.concat(parts);
 }
 
-export function writeExecFrame(argv: string[], environment: NodeJS.ProcessEnv = process.env) {
+// reviewer mode execs the resolved executable as-is; search mode looks argv[0] up in PATH.
+export function writeExecFrame(
+  argv: string[],
+  environment: NodeJS.ProcessEnv = process.env,
+  {
+    mode = "search",
+    executable = argv[0],
+  }: { mode?: "search" | "reviewer"; executable?: string } = {},
+) {
   const removed = Object.keys(process.env).filter((name) => environment[name] === undefined);
   const changed = Object.entries(environment)
     .filter(([name, value]) => value !== undefined && value !== process.env[name])
     .map(([name, value]) => name + "=" + value);
   const fields = [
     "exec-proof-v1",
-    "search",
-    argv[0],
+    mode,
+    executable,
     String(argv.length),
     ...argv,
     String(removed.length),
@@ -37,7 +45,7 @@ export function writeExecFrame(argv: string[], environment: NodeJS.ProcessEnv = 
     String(changed.length),
     ...changed,
   ];
-  if (!argv[0] || fields.some((field) => field.includes("\0")))
+  if (!argv[0] || !executable || fields.some((field) => field.includes("\0")))
     throw new Error("invalid exec argument or environment");
 
   // Preserve Python's surrogateescaped bytes without changing valid UTF-8 arguments.

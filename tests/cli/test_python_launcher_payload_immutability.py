@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -24,9 +25,7 @@ class PythonLauncherPayloadImmutabilityTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="skills-python-launcher.") as temporary:
             base = Path(temporary)
             payload = base / "installed-plugin"
-            (payload / "bin").mkdir(parents=True)
             (payload / "lib/python").mkdir(parents=True)
-            shutil.copy2(ROOT / "bin/codex-reviewer", payload / "bin/codex-reviewer")
             shutil.copytree(
                 ROOT / "lib/python/treflebonbon_skills",
                 payload / "lib/python/treflebonbon_skills",
@@ -76,7 +75,14 @@ class PythonLauncherPayloadImmutabilityTest(unittest.TestCase):
             environment.pop("GIT_WORK_TREE", None)
 
             result = subprocess.run(
-                [str(payload / "bin/codex-reviewer"), "review prompt"],
+                # bin/codex-reviewer は macOS でだけこの Python 経路を使う。
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    str(payload / "lib/python/treflebonbon_skills/codex_reviewer.py"),
+                    "review prompt",
+                ],
                 cwd=worktree,
                 env=environment,
                 capture_output=True,

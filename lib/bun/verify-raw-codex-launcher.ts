@@ -82,7 +82,7 @@ try {
   );
 } catch (error) {
   console.error(
-    `raw-codex-launcher: ${(error as Error).message}。prepare-raw-codex-launcher を確認してください。`,
+    `raw-codex-launcher: ${(error as Error).message}。prepare-codex-launcher を確認してください。`,
   );
   process.exitCode = 1;
 }

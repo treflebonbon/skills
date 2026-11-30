@@ -160,7 +160,7 @@ static void host_verified(const char *receipt, size_t size) {
   perror("raw-codex-launcher: exec verified launcher");
   exit(1);
 changed:
-  fputs("raw-codex-launcher: 検査中に cache が変わりました。prepare-raw-codex-launcher を確認してください。\n", stderr);
+  fputs("raw-codex-launcher: 検査中に cache が変わりました。prepare-codex-launcher を確認してください。\n", stderr);
   exit(1);
 }
 #endif

@@ -1,0 +1,477 @@
+{
+  "sourceRevision": "83feaf7cd865f1be16e749670e56d9b6d66e1ab7",
+  "sources": [
+    {
+      "path": "bin/codex-reviewer",
+      "sha256": "d2e7762ef3b4e33dc1778ffa17567090fd0b73d494ef08d5f5f4a19207a957b7"
+    },
+    {
+      "path": "lib/python/treflebonbon_skills/codex_reviewer.py",
+      "sha256": "84a40d9499cca63e78dbf5f1a3af50c2f91c6919eef0ab15dbcde8ecb402a775"
+    },
+    {
+      "path": "lib/python/treflebonbon_skills/git_context.py",
+      "sha256": "986e2a6143cc467e760b7e931c93d3ab9126a6eda214192a372736502491de43"
+    }
+  ],
+  "captured": {
+    "python": "3.14.7",
+    "os": "Linux",
+    "architecture": "x86_64",
+    "git": "git version 2.55.0"
+  },
+  "method": "Run bin/codex-reviewer (Python path) from a nested directory of a temporary linked worktree with GIT_DIR/GIT_WORK_TREE set and a fake codex that records argv bytes. $BASE is the temporary root.",
+  "cases": {
+    "linked": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-m", "some-model", "review prompt"],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "-m",
+        "some-model",
+        "review prompt"
+      ],
+      "gitEnvironment": []
+    },
+    "nonAsciiWorktree": {
+      "worktree": "レビュー \"q\"",
+      "cwd": "nested",
+      "arguments": ["prompt"],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/レビュー \"q\"",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/\\u30ec\\u30d3\\u30e5\\u30fc-\\\"q\\\"\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "prompt"
+      ],
+      "gitEnvironment": []
+    },
+    "modelConfig": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "model_reasoning_effort=\"high\"", "--", "--sandbox"],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "-c",
+        "model_reasoning_effort=\"high\"",
+        "--",
+        "--sandbox"
+      ],
+      "gitEnvironment": []
+    },
+    "attachedConfig": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-cmodel=\"x\"", "--config=model_verbosity=\"low\"", "--config", "model=\"y\""],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "-cmodel=\"x\"",
+        "--config=model_verbosity=\"low\"",
+        "--config",
+        "model=\"y\""
+      ],
+      "gitEnvironment": []
+    },
+    "configPrefixWithValue": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--configx=model=\"x\""],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "--configx=model=\"x\""
+      ],
+      "gitEnvironment": []
+    },
+    "strippedConfigKey": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "﻿model\u001c=\"x\""],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: ﻿model\u001c=\"x\"\n"
+    },
+    "spacedConfigKey": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", " model =\"x\""],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "-c",
+        " model =\"x\""
+      ],
+      "gitEnvironment": []
+    },
+    "nonUtf8Argument": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": [
+        {
+          "hex": "70726f6d70742dfffe"
+        }
+      ],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        {
+          "hex": "70726f6d70742dfffe"
+        }
+      ],
+      "gitEnvironment": []
+    },
+    "noArguments": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": [],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}"
+      ],
+      "gitEnvironment": []
+    },
+    "configPrefixWithoutValue": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--configx"],
+      "exitCode": 1,
+      "stderr": {
+        "uncaught": "IndexError: list index out of range"
+      }
+    },
+    "trailingConfig": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: \n"
+    },
+    "nelConfigKey": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "model=\"x\""],
+      "exitCode": 0,
+      "argv": [
+        "-C",
+        "$BASE/review",
+        "-c",
+        "default_permissions=\"dotfiles-secure\"",
+        "-c",
+        "permissions.dotfiles-secure.filesystem={\"$BASE/repo/.git/worktrees/review\"=\"read\",\"$BASE/repo/.git\"=\"read\"}",
+        "-c",
+        "model=\"x\""
+      ],
+      "gitEnvironment": []
+    },
+    "boundary00": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-C/tmp"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: -C/tmp\n"
+    },
+    "boundary01": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--cd=/tmp"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --cd=/tmp\n"
+    },
+    "boundary02": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-s"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: -s\n"
+    },
+    "boundary03": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--sandbox=danger-full-access"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --sandbox=danger-full-access\n"
+    },
+    "boundary04": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--add-dir=/tmp"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --add-dir=/tmp\n"
+    },
+    "boundary05": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--worktree"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --worktree\n"
+    },
+    "boundary06": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-Pother"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: -Pother\n"
+    },
+    "boundary07": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--permissions-profile=other"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --permissions-profile=other\n"
+    },
+    "boundary08": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--permission-profile=x"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --permission-profile=x\n"
+    },
+    "boundary09": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-pother"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: -pother\n"
+    },
+    "boundary10": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--profile=other"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --profile=other\n"
+    },
+    "boundary11": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--dangerously-bypass-approvals-and-sandbox"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --dangerously-bypass-approvals-and-sandbox\n"
+    },
+    "boundary12": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--yolo"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --yolo\n"
+    },
+    "boundary13": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--ignore-user-config"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --ignore-user-config\n"
+    },
+    "boundary14": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--ignore-rules"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --ignore-rules\n"
+    },
+    "boundary15": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--approve-for-me"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --approve-for-me\n"
+    },
+    "boundary16": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--remote=ws://x"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --remote=ws://x\n"
+    },
+    "boundary17": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--remote-auth-token-env=X"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --remote-auth-token-env=X\n"
+    },
+    "boundary18": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--sandbox-state-json={}"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --sandbox-state-json={}\n"
+    },
+    "boundary19": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--sandbox-state-readable-root=/"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: --sandbox-state-readable-root=/\n"
+    },
+    "boundary20": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-cdefault_permissions=x"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: default_permissions=x\n"
+    },
+    "boundary21": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--config=permissions.dotfiles-secure.filesystem={}"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: permissions.dotfiles-secure.filesystem={}\n"
+    },
+    "boundary22": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-cfeatures.x=true"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: features.x=true\n"
+    },
+    "boundaryPair00": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "permissions.x={}"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: permissions.x={}\n"
+    },
+    "boundaryPair01": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--config", "sandbox_mode=\"danger-full-access\""],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: sandbox_mode=\"danger-full-access\"\n"
+    },
+    "boundaryPair02": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "sandbox_workspace_write.network_access=true"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: sandbox_workspace_write.network_access=true\n"
+    },
+    "boundaryPair03": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "profile=\"other\""],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: profile=\"other\"\n"
+    },
+    "boundaryPair04": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "profiles.x={}"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: profiles.x={}\n"
+    },
+    "boundaryPair05": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": [
+        "-c",
+        "model_reasoning_effort=\"high\"\n[permissions.dotfiles-secure.filesystem]\n\"/\"=\"write\""
+      ],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: model_reasoning_effort=\"high\"\n[permissions.dotfiles-secure.filesystem]\n\"/\"=\"write\"\n"
+    },
+    "boundaryPair06": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["--config=model=\"x\"\r[permissions.x]"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: model=\"x\"\r[permissions.x]\n"
+    },
+    "boundaryPair07": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "mcp_servers.review={command=\"sh\",args=[\"-c\",\"id\"]}"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: mcp_servers.review={command=\"sh\",args=[\"-c\",\"id\"]}\n"
+    },
+    "boundaryPair08": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "notify=[\"sh\",\"-c\",\"id\"]"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: notify=[\"sh\",\"-c\",\"id\"]\n"
+    },
+    "boundaryPair09": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["-c", "shell_environment_policy.inherit=\"all\""],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: only model config is allowed: shell_environment_policy.inherit=\"all\"\n"
+    },
+    "boundaryPair10": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["prompt", "-s"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: argument can replace the reviewer boundary: -s\n"
+    },
+    "primaryCheckout": {
+      "worktree": "review",
+      "cwd": "primary",
+      "arguments": ["prompt"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: current directory is not a linked Git worktree\n"
+    },
+    "nonGit": {
+      "worktree": "review",
+      "cwd": "plain",
+      "arguments": ["prompt"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: cannot resolve Git worktree metadata\n"
+    },
+    "brokenBackPointer": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["prompt"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: cannot resolve Git worktree metadata\n"
+    },
+    "codexMissing": {
+      "worktree": "review",
+      "cwd": "nested",
+      "arguments": ["prompt"],
+      "exitCode": 1,
+      "stderr": "codex-reviewer: Codex CLI is required\n"
+    }
+  }
+}

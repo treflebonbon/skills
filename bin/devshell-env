@@ -13,6 +13,6 @@ runtime="$package_root/lib/bun"
 
 if [[ "${1-}" == with-env && "${2-}" == --prepared && $# -gt 2 && ("$3" != -- || $# -gt 3) ]]; then
   shift
-  exec "$package_root/bin/raw-codex-launcher" "$runtime/raw-with-env.ts" "$@"
+  exec "$package_root/bin/codex-launcher" "$runtime/raw-with-env.ts" "$@"
 fi
 exec "$runtime/run" run "$runtime/devshell-env.ts" "$@"

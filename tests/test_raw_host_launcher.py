@@ -19,8 +19,8 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-PREPARE = ROOT / "bin/prepare-raw-codex-launcher"
-LAUNCH = ROOT / "bin/raw-codex-launcher"
+PREPARE = ROOT / "bin/prepare-codex-launcher"
+LAUNCH = ROOT / "bin/codex-launcher"
 FIXTURES = ROOT / "tests/fixtures"
 HOST = os.environ.get("RAW_HOST_LAUNCHER_CONTAINMENT")
 PRODUCT = unittest.skipUnless(
@@ -69,7 +69,7 @@ class RawHostLauncherTests(unittest.TestCase):
     def test_missing_cache_then_explicit_preparation(self):
         missing = self.command(LAUNCH, self.root / "prepare.ts")
         self.assertEqual(missing.returncode, 1)
-        self.assertIn("prepare-raw-codex-launcher", missing.stderr)
+        self.assertIn("prepare-codex-launcher", missing.stderr)
         self.assertFalse((self.root / "cache").exists())
 
         prepared = self.command(PREPARE)
@@ -105,7 +105,7 @@ class RawHostLauncherTests(unittest.TestCase):
         self.assertEqual(self.command(PREPARE).returncode, 1)
         mismatch = self.command(LAUNCH, "unused.ts")
         self.assertEqual(mismatch.returncode, 1)
-        self.assertIn("prepare-raw-codex-launcher", mismatch.stderr)
+        self.assertIn("prepare-codex-launcher", mismatch.stderr)
         self.assertEqual(binary.stat().st_mode & 0o777, 0o700)
         artifact.rename(artifact.with_suffix(".saved"))
         artifact.mkdir(mode=0o700)

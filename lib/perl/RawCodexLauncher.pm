@@ -18,7 +18,7 @@ my $payload = abs_path(dirname(__FILE__) . '/../..');
 my @sources = qw(bun-exec-pid-namespace.c bun-exec-launcher.c);
 my @tools = qw(/usr/bin/unshare /usr/bin/true /usr/bin/systemd-run);
 my $architecture = { x86_64 => 'x64', aarch64 => 'arm64' }->{(uname())[4]};
-my $prepare = 'prepare-raw-codex-launcher';
+my $prepare = 'prepare-codex-launcher';
 
 sub read_bytes {
     my ($path, $limit, $mode) = @_;
@@ -151,7 +151,7 @@ sub entry {
     eval {
         die "Linux x64 / arm64 が必要です\n" unless $^O eq 'linux' && $architecture;
         die "使い方: $prepare\n" if $mode eq 'prepare' && @arguments;
-        die "使い方: raw-codex-launcher <prepare.ts> [args...]\n" if $mode eq 'launch' && !@arguments;
+        die "使い方: codex-launcher <prepare.ts> [args...]\n" if $mode eq 'launch' && !@arguments;
         my @contents = map { read_bytes("$payload/tests/fixtures/$_", 1024 * 1024, undef) } @sources;
         my ($source_hash) = sha256_hex(join('', map { sha256_hex($_) } @contents)) =~ /\A([0-9a-f]{64})\z/;
         my $directory = cache_directory($source_hash);
