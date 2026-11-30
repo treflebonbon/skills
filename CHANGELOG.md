@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.4](https://github.com/treflebonbon/skills/compare/v0.4.3...v0.4.4) (2026-11-30)
+
+
+### Features
+
+* replace the Sprites pilot recipe with a daily recipe that sends no credentials ([#104](https://github.com/treflebonbon/skills/issues/104)) ([#165](https://github.com/treflebonbon/skills/issues/165)) ([32424fa](https://github.com/treflebonbon/skills/commit/32424fa9e3a5075578f5901b0c22ba174282f14f))
+
 ## [0.4.3](https://github.com/treflebonbon/skills/compare/v0.4.2...v0.4.3) (2026-11-30)
 
 
