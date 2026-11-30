@@ -22,7 +22,7 @@ exec "$plugin/bin/codex-launcher" /absolute/path/to/prepare.ts
 
 `codex-reviewer` は macOS でも同じ `bin/prepare-codex-launcher` と `bin/codex-launcher` を使います。終了保証は Linux／WSL2 と異なり、準備子の process group までです（[ADR 0008](adr/0008-macos-process-group-containment.md)）。
 
-- 準備は導入済みの `cc` で `tests/fixtures/bun-exec-darwin-launcher.c`（Linux と共用する `bun-exec-launcher.c` を取り込む）をビルドし、cache に Mach-O 実行体と記録を置きます。cache の置き場、本人所有・mode 0700、祖先 directory の保護は Linux と同じです。`renameat2` がないので、directory を `mkdir` で排他的に作ってから `build.json` を最後に置きます。
+- 準備は導入済みの `cc` で `tests/fixtures/bun-exec-darwin-launcher.c`（Linux と共用する `bun-exec-launcher.c` を取り込む）をビルドし、cache に Mach-O 実行体と記録を置きます。cache の置き場、本人所有・mode 0700、祖先 directory の保護は Linux と同じです。`renameat2` がないので、完成した artifact directory を 1 回の `rename` で公開します。公開済みの generation は空でないため、並行した prepare は先に公開された方を再検査して使い、途中までの generation は残りません。
 - 起動は `/usr/bin/perl` が cache の実行体の digest・所有者・mode・Mach-O の種類を検査し、path で `exec` します。macOS には sealed memfd がないので、検査から `exec` までの間の差し替えは防げません。cache は利用者が信頼する入力として扱います。
 - 準備子は guardian が作る専用の process group で動きます。launcher が中断（SIGINT・SIGTERM・SIGHUP）を受けるか単独で SIGKILL されると、guardian がその group を終了します。`setsid` などで group を離脱した子孫は終了を保証しません。PID namespace・cgroup は使わず、Linux の方式選択と終了コード `69` もありません。
 - 検証は `lib/bun/run test tests/bun/codex-reviewer.test.ts` を macOS arm64 で実行します。準備済み launcher を通した入口、SIGINT と launcher 単独の SIGKILL での group の終了を測ります。Linux 向けの離脱子孫と pidfd の5秒テスト（`raw-host-launcher.test.ts`）は macOS では実行せず、skip と扱います。成功の証拠にはしません。

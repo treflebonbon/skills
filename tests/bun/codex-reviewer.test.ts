@@ -345,6 +345,26 @@ describe.skipIf(!product)("準備済み launcher を通した公開入口", () =
       expect(alive(pid), "5秒以内に準備 group が終了しない").toBe(false);
     }
 
+    test("並行した prepare はすべて成功し、同じ完成した cache を返す", async () => {
+      const fresh = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-concurrent.")));
+      directories.push(fresh);
+      const runs = Array.from(
+        { length: 4 },
+        () =>
+          new Promise<{ code: number | null; out: string }>((done) => {
+            const child = spawn(join(root, "bin/prepare-codex-launcher"), {
+              env: { ...process.env, XDG_CACHE_HOME: fresh },
+            });
+            let out = "";
+            child.stdout.on("data", (chunk) => (out += chunk));
+            child.on("exit", (code) => done({ code, out: out.trim() }));
+          }),
+      );
+      const results = await Promise.all(runs);
+      expect(results.map((r) => r.code)).toEqual([0, 0, 0, 0]);
+      expect(new Set(results.map((r) => r.out)).size).toBe(1);
+    }, 60000);
+
     test("launcher が SIGINT を受けると準備子の group を終了する", async () => {
       const { launcher, pidFile } = start();
       const pid = await sleeperPid(pidFile);

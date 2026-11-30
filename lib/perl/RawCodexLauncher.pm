@@ -6,7 +6,7 @@ use warnings;
 no warnings 'taint';
 use Cwd qw(abs_path);
 use Digest::SHA qw(sha256_hex);
-use Errno qw(EEXIST ENOENT);
+use Errno qw(EEXIST ENOENT ENOTEMPTY);
 use Fcntl qw(:DEFAULT :mode F_SETFD);
 use File::Basename qw(dirname);
 use File::Path qw(remove_tree);
@@ -120,12 +120,11 @@ sub build {
                 binaryHash => sha256_hex(read_bytes($binary, 8 * 1024 * 1024, 0500)) }) . "\n");
             read_artifact($artifact, $source_hash);
             if ($darwin) {
-                # renameat2 がないので、directory を排他的に作ってから build.json を最後に置く。
-                # 他の prepare が先に作った場合は、完成後の再検査で判定する。
-                if (mkdir($directory, 0700)) {
-                    rename("$artifact/launcher", "$directory/launcher") or die "launcher cache の公開に失敗しました: $!\n";
-                    rename("$artifact/build.json", "$directory/build.json") or die "launcher cache の公開に失敗しました: $!\n";
-                } elsif ($! != EEXIST) { die "launcher cache の公開に失敗しました: $!\n"; }
+                # renameat2 がないので、完成した artifact directory を1回の rename で公開する。
+                # 公開済みの generation は空でないため、先に公開されていれば ENOTEMPTY か EEXIST で失敗し、
+                # その場合は先に公開された方を完成後の再検査で使う。途中までの generation は作らない。
+                rename($artifact, $directory) || $! == ENOTEMPTY || $! == EEXIST
+                    or die "launcher cache の公開に失敗しました: $!\n";
             } else {
                 # RENAME_NOREPLACE protects even an empty generation published by another process.
                 syscall(&SYS_renameat2, -100, $artifact, -100, $directory, 1) == 0 || $! == EEXIST
