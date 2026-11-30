@@ -222,27 +222,21 @@ describe.skipIf(process.platform !== "linux")("orca sprites", () => {
     expect(head(clone, "refs/remotes/origin/HEAD")).toBe(SHA);
   });
 
-  test("test_base_sha_missing_from_the_bundle_destroys_only_this_sprite", () => {
-    const { extra } = remote();
-    const result = invoke("create", undefined, { ORCA_REPO_REF_HEAD: "f".repeat(40), ...extra });
+  test("test_selected_remote_branch_tip_reaches_the_sprite", () => {
+    commit(dir, "remote only");
+    const tip = head(dir, "HEAD");
+    run("git", ["-C", dir, "update-ref", "refs/remotes/origin/feature", tip]);
+    run("git", ["-C", dir, "reset", "-q", "--hard", SHA]);
+    const { home, extra } = remote();
+    invoke("create", undefined, { ORCA_REPO_REF_HEAD: tip, ...extra });
+    expect(head(join(home, "skills"), "refs/heads/orca-base")).toBe(tip);
+  });
+
+  test("test_unknown_base_sha_is_rejected_before_any_sprite_exists", () => {
+    const result = invoke("create", undefined, { ORCA_REPO_REF_HEAD: "f".repeat(40) });
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Sprite setup failed");
-    expect(result.stdout).toBe("");
-    const made = calls();
-    const name = made[1]!.at(-1);
-    expect(made.map((call) => call[2])).toEqual([
-      "list",
-      "create",
-      "info",
-      "exec",
-      "list",
-      "info",
-      "destroy",
-      "list",
-    ]);
-    expect(made.at(-2)!.at(-1)).toBe(name);
-    expect(existsSync(join(dir, "mock-name"))).toBe(false);
-    expect(existsSync(join(dir, `.git/orca-sprites-state-${INSTANCE}.json`))).toBe(false);
+    expect(result.stderr).toContain("base SHA is not in this repository");
+    expect(existsSync(log), "an unknown base SHA must never call Sprite").toBe(false);
   });
 
   test("test_no_credential_reaches_the_sprite", () => {

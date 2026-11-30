@@ -77,14 +77,18 @@ emit_result() {
 }
 
 remote() {
-  local remote_script env bundle_path origin_url
+  local remote_script env bundle_path origin_url status=0
   remote_script="$(dirname -- "${BASH_SOURCE[0]}")/sprites-remote.sh"
   local args=(--file "$remote_script:/tmp/orca-sprites.sh")
   env="ORCA_BASE_SHA=$sha,SPRITES_URL=$url"
   if [[ $1 == create ]]; then
     bundle="$git_dir/orca-sprites-$name.bundle"
     bundle_path="/tmp/orca-sprites-$name.bundle"
-    git bundle create "$bundle" HEAD --branches --tags >/dev/null 2>&1 || fail 'could not bundle the local repository'
+    # A bundle needs a ref to carry a commit, and the selected base may be reachable from no branch or tag.
+    git update-ref refs/orca-sprites/base "$sha"
+    git bundle create "$bundle" HEAD --branches --tags refs/orca-sprites/base >/dev/null 2>&1 || status=$?
+    git update-ref -d refs/orca-sprites/base
+    [[ ${status:-0} == 0 ]] || fail 'could not bundle the local repository'
     # Strip credentials from the URL so none reaches the Sprite.
     origin_url=$(git remote get-url origin 2>/dev/null | sed -E 's#//[^/]*@#//#' || true)
     # --env is comma-separated, so a comma in the URL would corrupt the next value.
@@ -92,7 +96,7 @@ remote() {
     args+=(--file "$bundle:$bundle_path")
     env+=",ORCA_BUNDLE=$bundle_path,ORCA_ORIGIN_URL=$origin_url"
   fi
-  local status=0
+  status=0
   sp exec -s "$name" --no-port-forward "${args[@]}" --env "$env" \
     -- /bin/bash /tmp/orca-sprites.sh "$1" </dev/null || status=$?
   [[ -z ${bundle:-} ]] || rm -f -- "$bundle"
@@ -113,6 +117,7 @@ if [[ $mode == create ]]; then
   instance=${ORCA_VM_INSTANCE_ID:-}
   sha=${ORCA_REPO_REF_HEAD:-$(git rev-parse HEAD)}
   [[ $sha =~ ^[a-f0-9]{40}$ ]] || fail 'invalid base SHA'
+  git cat-file -e "$sha^{commit}" 2>/dev/null || fail 'base SHA is not in this repository'
   uuid=$(cat /proc/sys/kernel/random/uuid)
   name="orca-skills-${uuid//-/}"
   name=${name:0:34}
