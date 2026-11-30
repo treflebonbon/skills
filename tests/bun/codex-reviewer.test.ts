@@ -251,6 +251,53 @@ describe.skipIf(!product)("準備済み launcher を通した公開入口", () =
     expect(existsSync(`${capture}.argv`)).toBe(false);
   });
 
+  test("大きな argv（約 500KB）も frame を通して codex へ欠落なく渡る", () => {
+    const item = {
+      ...corpus.cases.linked,
+      arguments: ["--model=x", ...Array.from({ length: 500 }, () => "a".repeat(1000))],
+    } as unknown as Case;
+    const context = fixture(item, "linked");
+    const result = context.run([join(root, "bin/codex-reviewer")], {
+      PATH: `${context.tools}:${process.env.PATH}`,
+      XDG_CACHE_HOME: cache,
+    });
+    expect(result.status, String(result.stderr)).toBe(0);
+    const argv = readFileSync(`${context.capture}.argv`).toString().split("\0").slice(0, -1);
+    expect(argv.slice(-501)).toEqual([
+      "--model=x",
+      ...Array.from({ length: 500 }, () => "a".repeat(1000)),
+    ]);
+  });
+
+  test("5秒を超える準備の後も PID・PPID・PGID・env を保って target を起動する", async () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "skills-codex-slow.")));
+    directories.push(base);
+    const capture = join(base, "target.out");
+    const prepare = join(base, "prepare.ts");
+    writeFileSync(
+      prepare,
+      [
+        `import { writeExecFrame } from ${JSON.stringify(join(root, "lib/bun/raw-exec-frame.ts"))};`,
+        "await Bun.sleep(5200);",
+        'writeExecFrame(["sh", "-c", \'printf "%s %s %s %s\\\\n" "$$" "$PPID" "$(ps -o pgid= -p $$ | tr -d " ")" "$SLOW_SENTINEL" > "$1"\', "sh", process.env.SLOW_CAPTURE!]);',
+      ].join("\n"),
+    );
+    const started = performance.now();
+    const launcher = spawn(join(root, "bin/codex-launcher"), [prepare], {
+      env: { ...process.env, XDG_CACHE_HOME: cache, SLOW_CAPTURE: capture, SLOW_SENTINEL: "kept" },
+      stdio: "ignore",
+    });
+    const code = await new Promise((done) => launcher.on("exit", done));
+    expect(performance.now() - started).toBeGreaterThan(5000);
+    expect(code).toBe(0);
+    const group = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)])
+      .stdout.toString()
+      .trim();
+    expect(readFileSync(capture, "utf8").trim()).toBe(
+      `${launcher.pid} ${process.pid} ${group} kept`,
+    );
+  }, 20000);
+
   // macOS は準備子の process group までを保証する（ADR 0008）。Linux の離脱子孫の5秒テストは raw-host-launcher.test.ts。
   describe.skipIf(process.platform !== "darwin")("準備子の process group の終了", () => {
     function start() {
