@@ -16,8 +16,8 @@ printf '{"pid":%s,"descriptor":%s,"tty":%s,"foreground":%s,"mask":%s,"ignore":%s
   $$ "$(stat -Lc %i /proc/self/fd/$1)" $tty $foreground $mask $ignore "$(hex "$2")" "$(hex "$3")" "$HOOK_VAR"
 read -r line
 [ "$line" = "terminal input" ] || exit 1
-echo "input received"
 trap 'kill $! 2>/dev/null; exit 37' USR2
+echo "input received"
 while :; do
   sleep 100 &
   wait $!

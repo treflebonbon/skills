@@ -271,6 +271,7 @@ for (const target of ["example.com:443", "127.0.0.1:443", "cache.nixos.org:80", 
     const socket = connect(8124, "127.0.0.1", () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
     socket.once("data", (chunk) => (socket.destroy(), done(chunk.toString())));
     socket.once("error", fail);
+    socket.once("close", () => fail(new Error("gateway closed without a response")));
   });
   if (!reply.split("\r\n")[0].includes("403")) process.exit(1);
 }

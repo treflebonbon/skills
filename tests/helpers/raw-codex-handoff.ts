@@ -125,8 +125,12 @@ async function turn(id: number, started: any, prompt: string) {
   }
 }
 
-const git = (...args: string[]) =>
-  spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+const git = (...args: string[]) => {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  if (result.error || result.status !== 0)
+    throw new Error("git " + args.join(" ") + " failed: " + (result.error ?? result.stderr));
+  return result.stdout.split("\n").filter(Boolean);
+};
 
 let answer = "";
 try {
@@ -170,13 +174,20 @@ try {
   assert(contexts.length >= 2);
   console.log("HOSTED_RAW_TASK_OK HOSTED_RAW_OK");
   console.log(JSON.stringify({ thread_id: started.thread.id, turn_contexts: contexts }));
-  console.log("RAW_HANDOFF_FINAL_ANSWER=" + answer);
 } finally {
   child.stdin.end();
   const status = await Promise.race([child.exited, Bun.sleep(30_000).then(() => "timeout")]);
   if (status === "timeout") {
     child.kill("SIGTERM");
-    await child.exited;
+    const next = await Promise.race([child.exited, Bun.sleep(10_000).then(() => "timeout")]);
+    if (next === "timeout") {
+      child.kill("SIGKILL");
+      await child.exited;
+      console.error("app-server did not stop after SIGTERM; killed");
+      process.exitCode = 1;
+    }
   }
 }
+// 子が正常に終了した場合だけ最終回答のマーカーを出す。
 assert.equal(child.exitCode, 0);
+console.log("RAW_HANDOFF_FINAL_ANSWER=" + answer);

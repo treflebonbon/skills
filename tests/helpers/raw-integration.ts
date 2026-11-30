@@ -112,16 +112,21 @@ async function configRpc() {
     assert(!existsSync(join(session, "config/auth.json")));
     // 独自 cleanup patch の撤去後は Codex が空の mask を残し得る（ADR-0045 2026-10-23）。秘密値の持込みだけを拒否する。
     const dotenv = join(session, "root", work.replace(/^\//, ""), ".env");
-    const present = existsSync(dotenv);
-    assert(
-      !(present && lstatSync(dotenv).isSymbolicLink()) &&
-        (!present || (lstatSync(dotenv).isFile() && lstatSync(dotenv).size === 0)),
-      dotenv,
-    );
+    const mask = lstatSync(dotenv, { throwIfNoEntry: false });
+    // 参照先のない symlink も lstat で見つかり、isFile() が false なので拒否される。
+    assert(!mask || (mask.isFile() && mask.size === 0), dotenv);
     console.log("SESSION_TRUST_SAVED_POLICY_FIXED");
   } finally {
     process_.stdin.end();
-    await Promise.race([process_.exited, sleep(30_000)]);
+    const stopped = await Promise.race([
+      process_.exited.then(() => true),
+      sleep(30_000).then(() => false),
+    ]);
+    if (!stopped) {
+      process_.kill("SIGKILL");
+      await process_.exited;
+      throw new Error("config-rpc did not exit within 30 s after stdin closed");
+    }
   }
 }
 
@@ -199,10 +204,10 @@ async function interruptAndCleanup() {
           const candidate = join(session, "root", work.replace(/^\//, ""), "signal-ready");
           if (existsSync(candidate) && statSync(candidate).isFile()) marker = candidate;
         }
-        if (marker || process_.exitCode !== null) break;
+        if (marker || process_.exitCode !== null || process_.signalCode !== null) break;
         await sleep(50);
       }
-      assert(marker && process_.exitCode === null, log());
+      assert(marker && process_.exitCode === null && process_.signalCode === null, log());
       const gates = readdirSync("/tmp")
         .filter((name) => name.startsWith("cxi-") && !existing.has(name))
         .map((name) => join("/tmp", name))

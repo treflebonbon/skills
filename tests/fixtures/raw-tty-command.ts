@@ -38,8 +38,9 @@ const child = Bun.spawn(
   },
 );
 try {
-  await waitFor('"prepared"');
-  const result = JSON.parse(output.split(/\r?\n/).find((line) => line.startsWith("{"))!);
+  // 観測行は改行で終わる。bytes が途中で分割されても、完全な行を受信してから解析する。
+  while (!/^\{.*"prepared".*\r?\n/m.test(output)) await new Promise<void>((resolve) => (wake = resolve));
+  const result = JSON.parse(output.split(/\r?\n/).find((line) => line.startsWith("{") && line.includes('"prepared"'))!);
   result.samePid = result.pid === child.pid;
   result.sameDescriptor = result.descriptor === statSync(inherited).ino;
   delete result.pid;

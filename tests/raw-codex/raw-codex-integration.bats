@@ -231,7 +231,7 @@ hello
 bun -e '
 if (!process.env.CODEX_NETWORK_PROXY_ACTIVE) throw new Error("managed proxy is inactive");
 const cache = await fetch("https://cache.nixos.org/nix-cache-info", { signal: AbortSignal.timeout(30000) });
-if (!(await cache.text()).includes("StoreDir: /nix/store")) throw new Error("unexpected cache response");
+if (!cache.ok || !(await cache.text()).includes("StoreDir: /nix/store")) throw new Error("unexpected cache response");
 const unapproved = await fetch("https://example.com/", { signal: AbortSignal.timeout(10000) }).catch(() => null);
 if (unapproved?.ok) throw new Error("unapproved network destination was reachable");
 console.log("RAW_NETWORK_OK");

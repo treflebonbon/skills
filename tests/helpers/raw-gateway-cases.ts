@@ -93,6 +93,7 @@ const cases: Record<string, () => Promise<void>> = {
             stdio: ["ignore", "pipe", "inherit"],
           },
         );
+        const bridgeExited = new Promise((done) => bridge.once("exit", done));
         try {
           const ready = await Promise.race([
             new Promise<string>((done) =>
@@ -133,7 +134,7 @@ const cases: Record<string, () => Promise<void>> = {
           }
         } finally {
           bridge.kill();
-          await new Promise((done) => bridge.once("exit", done));
+          await bridgeExited;
         }
       },
     );
