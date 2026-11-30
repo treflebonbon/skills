@@ -252,7 +252,7 @@ test("test_all_package_markdown_links_resolve_inside_the_package", () => {
 
 test("test_default_quality_entry_runs_nested_node_and_fixture_bats", () => {
   const scripts = json("package.json").scripts;
-  for (const command of ["test:bun", "test:python", "test:node", "test:bats"])
+  for (const command of ["test:bun", "test:macos-python", "test:node", "test:bats"])
     expect(scripts.test, "quality entry").toContain(command);
   for (const target of [
     "skills/dogfood/tests/runtime.test.mjs",

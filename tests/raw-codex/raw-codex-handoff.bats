@@ -11,15 +11,11 @@ setup() { PROJECT_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"; }
   git -C "$base/work" config user.name Fixture
   git -C "$base/work" config user.email fixture@example.invalid
   git -C "$base/work" commit --allow-empty -qm 'test: handoff fixture'
-  export RAW_HANDOFF_FAKE_SERVER="$PROJECT_ROOT/tests/helpers/fake-raw-codex-app-server.py"
-  cat >"$base/bin/codex-worktree" <<'SH'
-#!/usr/bin/env bash
-exec python3 "$RAW_HANDOFF_FAKE_SERVER" "$@"
-SH
+  export RAW_HANDOFF_FAKE_SERVER="$PROJECT_ROOT/tests/helpers/fake-raw-codex-app-server.ts"
+  printf '#!/usr/bin/env bash\nexec "%s" run "%s" "$@"\n' "$PROJECT_ROOT/lib/bun/run" "$RAW_HANDOFF_FAKE_SERVER" >"$base/bin/codex-worktree"
   chmod +x "$base/bin/codex-worktree"
 
-  local helper="$PROJECT_ROOT/tests/helpers/raw-codex-handoff.py"
-  run python3 -c 'import runpy,sys; helper=sys.argv.pop(1); print("RAW_HANDOFF_FINAL_ANSWER=" + runpy.run_path(helper)["answer"])' "$helper" "$base"
+  run "$PROJECT_ROOT/lib/bun/run" run "$PROJECT_ROOT/tests/helpers/raw-codex-handoff.ts" "$base"
 
   [ "$status" -eq 0 ] || printf '%s\n' "$output" >&3
   [[ "$output" == *'HOSTED_RAW_TASK_OK HOSTED_RAW_OK'* ]]

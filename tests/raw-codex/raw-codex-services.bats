@@ -30,23 +30,17 @@ TOML
   [[ "$output" != *unreviewed* ]]
   [[ "$output" != *dummy-unreviewed-credential* ]]
   local commands=()
-  mapfile -t commands < <(python3 -c '
-import json, sys
-text = sys.argv[1]
-servers = json.JSONDecoder().raw_decode(text[text.index("["):])[0]
-for server in sorted(servers, key=lambda entry: entry["name"]):
-    print(server["transport"]["command"])
-' "$output")
-  run raw_run sandbox -- python3 -c '
-import subprocess, sys
-assert len(sys.argv) == 3
-for command, usage in zip(sys.argv[1:], ("Usage: bunx", "Usage: uvx")):
-    result = subprocess.run([command, "--help"], capture_output=True, text=True)
-    assert result.returncode == 0, result
-    assert usage in result.stdout + result.stderr, result
-subprocess.run(["node", "--version"], check=True)
-print("MCP_PROFILE_TOOLS_CHECKED")
-' "${commands[@]}"
+  mapfile -t commands < <(sed -n '/^\[/,$p' <<<"$output" | jq -r 'sort_by(.name)[].transport.command')
+  run raw_run sandbox -- bash -c '
+set -eu
+[ "$#" -eq 2 ]
+for pair in "$1:Usage: bunx" "$2:Usage: uvx"; do
+  help="$("${pair%%:*}" --help 2>&1)"
+  case "$help" in *"${pair#*:}"*) ;; *) printf "%s\n" "$help" >&2; exit 1 ;; esac
+done
+node --version >/dev/null
+echo MCP_PROFILE_TOOLS_CHECKED
+' _ "${commands[@]}"
   raw_assert_status 0
   [[ "$output" == *MCP_PROFILE_TOOLS_CHECKED* ]]
 }
@@ -77,12 +71,9 @@ test ! -e ordinary-looking-name
 printf 'SCOPED_GITHUB_CHECKED\n'
 TASK
   raw_admit flake.nix task.sh
-  python3 - "$RAW_BASE/github.json" "$(git -C "$RAW_BASE/work" rev-parse HEAD)" <<'PY'
-import json, sys
-from pathlib import Path
-Path(sys.argv[1]).write_text(json.dumps({'repository':'treflebonbon/dotfiles','branch':'task','default_branch':'main',
-    'reviewed_commit':sys.argv[2],'automation':'no-project-secrets','review':'public GET probe only; no publication'}))
-PY
+  jq -nc --arg commit "$(git -C "$RAW_BASE/work" rev-parse HEAD)" \
+    '{repository: "treflebonbon/dotfiles", branch: "task", default_branch: "main", reviewed_commit: $commit, automation: "no-project-secrets", review: "public GET probe only; no publication"}' \
+    >"$RAW_BASE/github.json"
   raw_cli admit --git-head "$(git -C "$RAW_BASE/work" rev-parse HEAD)" --github-policy "$RAW_BASE/github.json" -- flake.nix task.sh
   local mode
   for mode in gh xdg; do
@@ -105,12 +96,7 @@ PY
   raw_fixture
   ln -s "$host_codex_home/auth.json" "$RAW_BASE/home/.codex/auth.json"
   # Keep package/startup failures observable without changing MCP permissions.
-  python3 - "$RAW_BASE/work/flake.nix" <<'PY'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-path.write_text(path.read_text().replace('PUBLIC_VAR = "normal";', 'PUBLIC_VAR = "normal"; RUST_LOG = "codex_rmcp_client=info";'))
-PY
+  sed -i 's/PUBLIC_VAR = "normal";/PUBLIC_VAR = "normal"; RUST_LOG = "codex_rmcp_client=info";/' "$RAW_BASE/work/flake.nix"
   printf 'def greeting():\n    return "before"\n' >"$RAW_BASE/work/greeting.py"
   raw_admit flake.nix task.sh greeting.py
   raw_cli admit --git-head "$(git -C "$RAW_BASE/work" rev-parse HEAD)" --mcp context7 --mcp serena -- flake.nix task.sh greeting.py

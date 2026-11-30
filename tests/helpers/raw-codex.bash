@@ -52,18 +52,16 @@ raw_prerequisites() {
 }
 
 raw_flake() {
-  python3 - "$RAW_BASE/work/flake.nix" "${1:-default}" <<'PY'
-import json, platform, shutil, sys
-from pathlib import Path
-bash = Path(shutil.which('bash')).resolve().parents[1]
-utils = Path(shutil.which('cat')).resolve().parents[1]
-hook = 'test -z "${RAW_DUMMY_SECRET+x}"; test ! -e .env; test ! -e ordinary-looking-name; printf "run\\n" >> hook-calls; export HOOK_VAR=ready'
-system = platform.machine() + "-linux"
-Path(sys.argv[1]).write_text('''{ outputs = { self }: { devShells.%s.%s = builtins.derivation {
- name = "raw-test"; system = "%s"; builder = "%s/bin/bash"; args = [ "-c" "exit 0" ];
- outputs = [ "out" ]; PATH = "%s/bin:%s/bin"; PUBLIC_VAR = "normal"; shellHook = %s;
-}; }; }''' % (system, sys.argv[2], system, bash, bash, utils, json.dumps(hook).replace('${', '\\${')))
-PY
+  local bash utils system
+  bash="$(dirname "$(dirname "$(readlink -f "$(command -v bash)")")")"
+  utils="$(dirname "$(dirname "$(readlink -f "$(command -v cat)")")")"
+  system="$(uname -m)-linux"
+  cat >"$RAW_BASE/work/flake.nix" <<NIX
+{ outputs = { self }: { devShells.$system.${1:-default} = builtins.derivation {
+ name = "raw-test"; system = "$system"; builder = "$bash/bin/bash"; args = [ "-c" "exit 0" ];
+ outputs = [ "out" ]; PATH = "$bash/bin:$utils/bin"; PUBLIC_VAR = "normal"; shellHook = "test -z \"\\\${RAW_DUMMY_SECRET+x}\"; test ! -e .env; test ! -e ordinary-looking-name; printf \"run\\\\n\" >> hook-calls; export HOOK_VAR=ready";
+}; }; }
+NIX
 }
 
 raw_cli() {
@@ -95,11 +93,6 @@ raw_assert_status() {
 
 raw_cleanup() {
   # Bats owns these disposable copied stores; make its normal cleanup possible.
-  python3 - "$BATS_TEST_TMPDIR" <<'PY'
-import os, sys
-from pathlib import Path
-for root, directories, _ in os.walk(sys.argv[1], followlinks=False):
-    os.chmod(root, os.stat(root).st_mode | 0o700)
-    directories[:] = [name for name in directories if not (Path(root) / name).is_symlink()]
-PY
+  # find は symlink を辿らず、ディレクトリの内容を読む前に -exec する。
+  find "$BATS_TEST_TMPDIR" -type d -exec chmod u+rwx {} \;
 }

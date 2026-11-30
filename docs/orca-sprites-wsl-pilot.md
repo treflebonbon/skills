@@ -20,7 +20,7 @@ Orca 1.4.265 では、設定の「実験的機能 → クラウド VM」を有�
 
 作成時に試行の対象名を `orca-sprites-pilot-state.json` に記録します。削除時は対象名と所有ラベルを照合します。作成結果や削除を確認できなかった場合はこの記録から同じ Sprite を追跡します。
 
-ローカル検証では `python3 -B -m unittest discover -s tests -p test_orca_sprites_pilot.py` を実行します。試験では `ORCA_SPRITES_PILOT_CLI` に偽の CLI を指定します。偽の CLI は `tests/fixtures/sprite-info-<版>.txt` に記録した実機の `sprite info` 出力を返します。devShell の `sprite` の版が変わると版照合の試験が失敗するので、実機の出力を取り直してファイル名と `SPRITE_VERSION` を更新します。`vm recipe doctor` は、Windows 側で `WSLENV` を設定する4コマンドに対してリポジトリ相対コマンドの静的警告を出します。
+ローカル検証では `lib/bun/run test tests/bun/orca-sprites-pilot.test.ts` を実行します。試験では `ORCA_SPRITES_PILOT_CLI` に偽の CLI を指定します。偽の CLI は `tests/fixtures/sprite-info-<版>.txt` に記録した実機の `sprite info` 出力を返します。devShell の `sprite` の版が変わると版照合の試験が失敗するので、実機の出力を取り直してファイル名と `tests/bun/orca-sprites-pilot.test.ts` の `SPRITE_VERSION` を更新します。`vm recipe doctor` は、Windows 側で `WSLENV` を設定する4コマンドに対してリポジトリ相対コマンドの静的警告を出します。
 
 ## Orca の版を変えるとき
 

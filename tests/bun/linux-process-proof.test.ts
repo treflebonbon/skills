@@ -834,7 +834,6 @@ test("bundle の raw log・binary・closure の欠落や改変を成功にしな
             "setpriv",
             "bun",
             "sudo",
-            "python3",
             "git",
             "bash",
           ].map((name) => [
@@ -948,13 +947,13 @@ test("bundle の raw log・binary・closure の欠落や改変を成功にしな
       );
     }
     write(join(directory, "job.json"), job);
-    const pythonTool = job.preflight.tools.python3!;
-    delete job.preflight.tools.python3;
+    const missingTool = job.preflight.tools.git!;
+    delete job.preflight.tools.git;
     write(join(directory, "job.json"), job);
     expect(() => readProofJob(root, directory, "x64")).toThrow(
       "実行環境・資格情報・namespace の必須観測が不足しています",
     );
-    job.preflight.tools.python3 = pythonTool;
+    job.preflight.tools.git = missingTool;
     write(join(directory, "job.json"), job);
     expect(readProofJob(root, directory, "x64").trials).toHaveLength(3);
     const binary = join(directory, "temporary-1-fixture/bun-process-namespace-fixture/observer");
@@ -1054,15 +1053,7 @@ test.skipIf(process.platform !== "linux" || !fs.existsSync("/usr/bin/journalctl"
         fs.chmodSync(path, 0o755);
         return path;
       };
-      for (const name of [
-        "cc",
-        "systemd-run",
-        "nix-build",
-        "nix-store",
-        "setpriv",
-        "bun",
-        "python3",
-      ])
+      for (const name of ["cc", "systemd-run", "nix-build", "nix-store", "setpriv", "bun"])
         executable(name, 'process.stdout.write("fixture version\\n");');
       executable(
         "unshare",

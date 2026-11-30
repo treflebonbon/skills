@@ -109,8 +109,6 @@ export async function launch(args: string[]) {
     throw new Error("no flake.nix at the worktree root");
   if (originalPath !== undefined) process.env.PATH = originalPath;
   const paths = [...isolationTools, ...namespaceTools].map((tool) => dirname(nixExecutable(tool)));
-  const python = executable("python3");
-  if (python?.startsWith(nixStore + "/")) paths.push(dirname(python));
   process.env.PATH = [...new Set(paths)].join(delimiter);
   const policy = admittedPolicy(repo);
   const lock = lockPolicy(policy);

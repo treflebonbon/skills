@@ -29,8 +29,8 @@ exec "$plugin/bin/codex-launcher" /absolute/path/to/prepare.ts
 次のテストを準備と通常起動が実行されるホストで、非 root ユーザーとして実行します。`TMPDIR` は本人が書き込める、Unix domain socket を作成できる絶対 path にしてください。
 
 ```sh
-RAW_HOST_LAUNCHER_CONTAINMENT=namespace python3 -B -m unittest discover -s tests -p test_raw_host_launcher.py -v
-RAW_HOST_LAUNCHER_CONTAINMENT=cgroup python3 -B -m unittest discover -s tests -p test_raw_host_launcher.py -v
+RAW_HOST_LAUNCHER_CONTAINMENT=namespace lib/bun/run test tests/bun/raw-host-launcher.test.ts
+RAW_HOST_LAUNCHER_CONTAINMENT=cgroup lib/bun/run test tests/bun/raw-host-launcher.test.ts
 ```
 
 ホストに合った1行を選びます。拒否を期待する環境では `RAW_HOST_LAUNCHER_CONTAINMENT=refused` を指定します。テストは準備コマンドから実際の起動入口を通って合成 target に至ります。旧 corpus の PID、TTY、FD、signal、argv／env、終了状態と、入口と target の `ARG_MAX` および frame 上限を照合します。Bun 検査中と準備中の中断は、入口だけにシグナルを送る直前から、準備子と離脱した子孫の両方の pidfd が終了を通知するまでを単調時計で測ります。SIGTERM を block／ignore する場合と無応答を含め、各方式で12通りを確認します。 [#121 の方式実証](linux-host-adaptive-proof-plan.md#結果)
