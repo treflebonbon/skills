@@ -99,7 +99,11 @@ git bundle create /result/commits.bundle HEAD refs/isolation/index
 printf '%s\\n' "$command_status" > /result/exit-code
 `;
 
-function copyRuntime(output: string, services: readonly Service[], runtime?: RawRuntime) {
+export function copyRuntime(
+  output: string,
+  services: readonly Service[],
+  runtime?: Pick<RawRuntime, "github">,
+) {
   const dir = join(output, "runtime/lib/bun");
   mkdirSync(dir, { recursive: true });
   const files = ["run", "bunfig.toml", "tsconfig.json"];
@@ -110,6 +114,7 @@ function copyRuntime(output: string, services: readonly Service[], runtime?: Raw
       "raw-with-env.ts",
       "raw-exec-frame.ts",
       "raw-codex-arguments.ts",
+      "codex-permissions.ts",
       "devshell-environment.ts",
       "cli-path.ts",
       "coordination-json.ts",
