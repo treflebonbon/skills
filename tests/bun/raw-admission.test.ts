@@ -127,12 +127,14 @@ describe.skipIf(process.platform !== "linux" || !ca)("raw 入力登録と旧 adm
 
       for (const [name, value] of Object.entries(inputs.managed))
         writeFileSync(join(codex, name), value);
-      const config = input.replace
+      const originalConfig = input.replace
         ? inputs.config.replaceAll(input.replace[0]!, input.replace[1]!)
         : inputs.config;
+      const config = originalConfig.replaceAll("dotfiles-secure", "dotfiles");
       writeFileSync(
         join(codex, "config.toml"),
-        config + (input.append ?? "").replaceAll("{base}", base),
+        config +
+          (input.append ?? "").replaceAll("dotfiles-secure", "dotfiles").replaceAll("{base}", base),
       );
       mkdirSync(join(work, "tools"));
       mkdirSync(join(work, "notes"));
@@ -202,7 +204,10 @@ describe.skipIf(process.platform !== "linux" || !ca)("raw 入力登録と旧 adm
         return;
       }
       if (expected.status !== 0) {
-        const legacy = expected.stderr.trimEnd().replace(/^devshell-env: /, "");
+        const legacy = expected.stderr
+          .trimEnd()
+          .replace(/^devshell-env: /, "")
+          .replaceAll("dotfiles-secure", "dotfiles");
         const reason = legacy.startsWith("[Errno ")
           ? legacy.match(/^\[Errno (2|20|40)\]/)?.[1]
           : legacy;
@@ -233,7 +238,7 @@ describe.skipIf(process.platform !== "linux" || !ca)("raw 入力登録と旧 adm
           );
         }
       }
-      expect(normalized).toBe(expected.bytes!);
+      expect(normalized).toBe(expected.bytes!.replaceAll("dotfiles-secure", "dotfiles"));
       expect(statSync(path).mode & 0o777).toBe(expected.mode!);
       const expectedName = createHash("sha256").update(work).digest("hex") + ".json";
       expect(path).toBe(join(output, expectedName));

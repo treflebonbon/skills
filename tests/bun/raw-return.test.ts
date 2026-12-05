@@ -292,39 +292,42 @@ describe.skipIf(process.platform !== "linux" || process.env.RAW_RETURN_TEST !== 
       });
     });
 
-    test("preserves policy fields and raw filename bytes and omits empty deny mount targets", async () => {
-      await withFixture(async (input) => {
-        const { policy, session, work, result, snapshot } = input;
-        const name = Buffer.from([0x66, 0xff]);
-        const filename = (directory: string) => Buffer.concat([Buffer.from(directory + "/"), name]);
-        writeFileSync(filename(snapshot), "raw name\n");
-        writeFileSync(join(snapshot, ".env"), "");
-        writeFileSync(join(work, ".env"), "host fixture\n");
-        const files = join(result, "files");
-        writeFileSync(files, Buffer.concat([readFileSync(files), name, Buffer.from("\0.env\0")]));
-        const requirements =
-          '[permissions.dotfiles-secure.filesystem.":workspace_roots"]\n".env" = "deny"\n';
-        for (const path of [policy, join(session, "session.json")]) {
-          const record = JSON.parse(readFileSync(path, "utf8"));
-          record.runtime = { requirements, number: "fixture integer" };
-          writeFileSync(
-            path,
-            JSON.stringify(record).replace('"fixture integer"', "9223372036854775813"),
-          );
-        }
-        const returned = await runReturn(input);
-        expect(returned.stderr).toBe("");
-        expect(returned.status).toBe(0);
-        expect(readFileSync(filename(work), "utf8")).toBe("raw name\n");
-        expect(readFileSync(join(work, ".env"), "utf8")).toBe("host fixture\n");
-        const saved = readFileSync(policy, "utf8");
-        expect(saved).toContain('"number": 9223372036854775813');
-        const approved = JSON.parse(saved);
-        expect(approved.runtime.requirements).toBe(requirements);
-        expect(Object.hasOwn(approved.files, "f\udcff")).toBe(true);
-        expect(Object.hasOwn(approved.files, ".env")).toBe(false);
-      });
-    });
+    test.each(["dotfiles", "dotfiles-secure"])(
+      "preserves policy fields and raw filename bytes with saved %s requirements",
+      async (profile) => {
+        await withFixture(async (input) => {
+          const { policy, session, work, result, snapshot } = input;
+          const name = Buffer.from([0x66, 0xff]);
+          const filename = (directory: string) =>
+            Buffer.concat([Buffer.from(directory + "/"), name]);
+          writeFileSync(filename(snapshot), "raw name\n");
+          writeFileSync(join(snapshot, ".env"), "");
+          writeFileSync(join(work, ".env"), "host fixture\n");
+          const files = join(result, "files");
+          writeFileSync(files, Buffer.concat([readFileSync(files), name, Buffer.from("\0.env\0")]));
+          const requirements = `default_permissions = "${profile}"\n[permissions.${profile}.filesystem.":workspace_roots"]\n".env" = "deny"\n`;
+          for (const path of [policy, join(session, "session.json")]) {
+            const record = JSON.parse(readFileSync(path, "utf8"));
+            record.runtime = { requirements, number: "fixture integer" };
+            writeFileSync(
+              path,
+              JSON.stringify(record).replace('"fixture integer"', "9223372036854775813"),
+            );
+          }
+          const returned = await runReturn(input);
+          expect(returned.stderr).toBe("");
+          expect(returned.status).toBe(0);
+          expect(readFileSync(filename(work), "utf8")).toBe("raw name\n");
+          expect(readFileSync(join(work, ".env"), "utf8")).toBe("host fixture\n");
+          const saved = readFileSync(policy, "utf8");
+          expect(saved).toContain('"number": 9223372036854775813');
+          const approved = JSON.parse(saved);
+          expect(approved.runtime.requirements).toBe(requirements);
+          expect(Object.hasOwn(approved.files, "f\udcff")).toBe(true);
+          expect(Object.hasOwn(approved.files, ".env")).toBe(false);
+        });
+      },
+    );
 
     test.each([
       "modified",

@@ -11,10 +11,10 @@ const git = (...args: string[]) =>
     .stdout.toString()
     .trim();
 const cwd = process.cwd();
-assert.equal(requirements.default_permissions, "dotfiles-secure");
-assert.deepEqual({ ...requirements.allowed_permission_profiles }, { "dotfiles-secure": true });
-assert.deepEqual(Object.keys(requirements.permissions), ["dotfiles-secure"]);
-const profile = requirements.permissions["dotfiles-secure"];
+assert.equal(requirements.default_permissions, "dotfiles");
+assert.deepEqual({ ...requirements.allowed_permission_profiles }, { dotfiles: true });
+assert.deepEqual(Object.keys(requirements.permissions), ["dotfiles"]);
+const profile = requirements.permissions["dotfiles"];
 const filesystem = profile.filesystem;
 assert.equal(profile.extends, ":workspace");
 assert.deepEqual({ ...profile.workspace_roots }, {});

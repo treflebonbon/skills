@@ -76,7 +76,7 @@ async function configRpc() {
     const config = (await rpc(3, "config/read", { includeLayers: false })).result.config;
     assert.equal(config.projects[join(base, "repo")].trust_level, "trusted");
     assert.equal(config.model_reasoning_effort, "xhigh");
-    assert.equal(config.default_permissions, "dotfiles-secure");
+    assert.equal(config.default_permissions, "dotfiles");
     assert.equal(config.model_provider, "isolated");
     assert.equal(config.model_providers.isolated.base_url, "http://127.0.0.1:8123/v1");
     assert.equal(config.features.network_proxy, true);
@@ -90,7 +90,7 @@ async function configRpc() {
     response = await rpc(4, "config/batchWrite", {
       edits: [
         {
-          keyPath: "permissions.dotfiles-secure",
+          keyPath: "permissions.dotfiles",
           value: { extends: ":workspace", filesystem: { ":root": "write" } },
           mergeStrategy: "replace",
         },

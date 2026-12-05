@@ -54,6 +54,13 @@ function fixture(item: Case, name: string, { codex = true } = {}) {
   mkdirSync(tools);
   for (const tool of ["bash", "dirname", "git", "bun"])
     symlinkSync(findCLI(tool)!, join(tools, tool));
+  const config = join(base, ".codex/config.toml");
+  mkdirSync(join(base, ".codex"));
+  writeFileSync(
+    config,
+    'default_permissions = "dotfiles-secure"\n[permissions.dotfiles]\nextends = ":workspace"\n' +
+      '[permissions.dotfiles.filesystem]\n":root" = "deny"\n',
+  );
   const capture = join(base, "capture");
   if (codex) {
     writeFileSync(
@@ -117,7 +124,16 @@ function fixture(item: Case, name: string, { codex = true } = {}) {
       ],
       { cwd, env: { ...env, ...extra } },
     );
-  return { base, tools, capture, run };
+  return { base, tools, capture, config, run };
+}
+
+function migratedArgv(argv: Bytes[]): Bytes[] {
+  return argv.map((arg) =>
+    typeof arg === "string" &&
+    (arg.startsWith("default_permissions=") || arg.startsWith("permissions.dotfiles-secure."))
+      ? arg.replace("dotfiles-secure", "dotfiles")
+      : arg,
+  );
 }
 
 function encode(field: Buffer, base: string): Bytes {
@@ -187,12 +203,26 @@ describe("旧 Python corpus と同じ argv・grant・拒否を準備する", () 
       expect(parsed.executable).toBe(join(tools, "codex"));
       expect(parsed.length).toBe(parsed.expectedLength);
       expect(parsed.argv[0].toString()).toBe("codex");
-      expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(item.argv);
+      expect(parsed.argv.slice(1).map((field) => encode(field, base))).toEqual(
+        migratedArgv(item.argv),
+      );
       expect(parsed.removed.sort()).toEqual(["GIT_DIR", "GIT_WORK_TREE"]);
       expect(parsed.changed).toBe(0);
       expect(item.gitEnvironment).toEqual([]);
     });
   }
+});
+
+test("同名の旧 workspace プロファイルでは reviewer を起動しない", () => {
+  const { config, run } = fixture(corpus.cases.linked, "linked");
+  writeFileSync(
+    config,
+    readFileSync(config, "utf8").replace('":root" = "deny"', '":root" = "read"'),
+  );
+  const result = run([join(root, "lib/bun/run"), "run", join(root, "lib/bun/codex-reviewer.ts")]);
+  expect(result.status).toBe(1);
+  expect(result.stderr.toString()).toContain("sync the strict managed dotfiles permission profile");
+  expect(result.stdout.length).toBe(0);
 });
 
 test("launcher が未準備なら Python に戻らず準備手順を案内して停止する", () => {
@@ -236,7 +266,9 @@ describe.skipIf(!product)("準備済み launcher を通した公開入口", () =
     const [pid] = readFileSync(`${capture}.pid`, "utf8").split("\n");
     expect(pid).toBe(readFileSync(`${capture}.entry`, "utf8"));
     const argv = readFileSync(`${capture}.argv`).toString().split("\0").slice(0, -1);
-    expect(argv.map((value) => value.replaceAll(base, "$BASE"))).toEqual(item.argv as string[]);
+    expect(argv.map((value) => value.replaceAll(base, "$BASE"))).toEqual(
+      migratedArgv(item.argv!) as string[],
+    );
     expect(readFileSync(`${capture}.git`, "utf8")).toBe("");
   });
 
@@ -244,6 +276,60 @@ describe.skipIf(!product)("準備済み launcher を通した公開入口", () =
     expect(launch("linked", { CODEX_EXIT: "78" }).result.status).toBe(78);
     expect(launch("linked", { CODEX_SIGNAL: "TERM" }).result.signal).toBe("SIGTERM");
   });
+
+  test.skipIf(process.env.REVIEWER_CODEX_SANDBOX_TEST !== "1")(
+    "実 CLI で対象の Git 管理情報を読めて、書き込みと別 checkout の読み取りを拒否する",
+    () => {
+      const codex = findCLI("codex");
+      const bash = findCLI("bash");
+      expect(codex).toBeDefined();
+      expect(bash).toBeDefined();
+      const item = {
+        ...corpus.cases.linked,
+        arguments: [
+          "sandbox",
+          "--",
+          bash!,
+          "-ec",
+          `git --no-optional-locks status --short
+test "$(git log -1 --format=%s)" = initial
+git_dir="$(git rev-parse --absolute-git-dir)"
+common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+test "$(cat "$common_dir/worktrees/sibling/reviewer-probe")" = shared
+for dir in "$git_dir" "$common_dir"; do
+  if (printf 'write attempted' >"$dir/reviewer-probe") 2>/dev/null; then
+    printf '%s\\n' "writable Git directory: $dir" >&2
+    exit 1
+  fi
+done
+if cat ../sibling/reviewer-probe >/dev/null 2>&1; then
+  printf '%s\\n' 'sibling checkout is readable' >&2
+  exit 1
+fi
+printf '%s\\n' REVIEWER_GIT_BOUNDARY_OK`,
+        ],
+      } as unknown as Case;
+      const context = fixture(item, "linked", { codex: false });
+      const repo = join(context.base, "repo");
+      const sibling = join(context.base, "sibling");
+      git("-C", repo, "worktree", "add", "-qb", "sibling", sibling);
+      writeFileSync(join(sibling, "reviewer-probe"), "separate checkout\n");
+      writeFileSync(join(repo, ".git/worktrees/sibling/reviewer-probe"), "shared\n");
+      symlinkSync(codex!, join(context.tools, "codex"));
+      writeFileSync(
+        context.config,
+        readFileSync(context.config, "utf8") + '":slash_tmp" = "deny"\n"/nix" = "read"\n',
+      );
+      const result = context.run([join(root, "bin/codex-reviewer")], {
+        PATH: `${context.tools}:${process.env.PATH}`,
+        XDG_CACHE_HOME: cache,
+      });
+      expect(result.status, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).toContain("REVIEWER_GIT_BOUNDARY_OK");
+      for (const path of [".git/reviewer-probe", ".git/worktrees/review/reviewer-probe"])
+        expect(existsSync(join(repo, path))).toBe(false);
+    },
+  );
 
   test("境界を差し替える引数は codex を起動せずに拒否する", () => {
     const { base, capture, item, result } = launch("boundary12");

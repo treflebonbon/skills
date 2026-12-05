@@ -1,3 +1,4 @@
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, statSync } from "node:fs";
@@ -18,6 +19,7 @@ import {
 import { nixStore, selectRawLauncher } from "./raw-nix-launcher.ts";
 import { returnRawResult } from "./raw-return.ts";
 import { rawGitText, readApproval } from "./raw-worktree.ts";
+import { parse } from "./vendor/smol-toml/parse.js";
 
 const hostEnvironment = [
   "HOME",
@@ -130,6 +132,12 @@ export async function launch(args: string[]) {
   });
   try {
     const record = readApproval(policy);
+    const requirements = parse(record.runtime.requirements, {
+      integersAsBigInt: true,
+      useLegacyDate: false,
+    });
+    if (requirements.default_permissions !== MANAGED_PERMISSION_PROFILE)
+      throw new Error("saved raw permission profile changed; run devshell-env admit again");
     const runtime: RawRuntime = { ...record.runtime, output: selectedOutput(repo) };
     if (runtime.github) {
       const selectedPath = process.env.PATH;

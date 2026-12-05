@@ -64,7 +64,7 @@ model_reasoning_effort = "xhigh"
 model_provider = "isolated"
 approval_policy = "on-request"
 approvals_reviewer = "auto_review"
-default_permissions = "dotfiles-secure"
+default_permissions = "dotfiles"
 web_search = "disabled"
 
 [features]
@@ -75,10 +75,10 @@ shell_snapshot = false
 source_type = "local"
 source = ${q(source)}
 
-[permissions."dotfiles-secure"]
+[permissions."dotfiles"]
 extends = ":workspace"
 
-[permissions."dotfiles-secure".filesystem]
+[permissions."dotfiles".filesystem]
 glob_scan_max_depth = 16
 ":root" = "deny"
 ":minimal" = "read"
@@ -93,47 +93,47 @@ ${q(checkout)} = "read"
 ${q(source)} = "read"
 ${q(legacy)} = "read"
 
-[permissions."dotfiles-secure".filesystem.${q(commonDir)}]
+[permissions."dotfiles".filesystem.${q(commonDir)}]
 "." = "write"
 "profile-deny-fixture" = "deny"
 
-[permissions."dotfiles-secure".filesystem.${q(work)}]
+[permissions."dotfiles".filesystem.${q(work)}]
 "." = "write"
 ".env" = "deny"
 "**/*.key" = "deny"
 
-[permissions."dotfiles-secure".filesystem."~/.local/bin"]
+[permissions."dotfiles".filesystem."~/.local/bin"]
 "." = "read"
 ".env" = "deny"
 "*/**/.env" = "deny"
 
-[permissions."dotfiles-secure".filesystem."~/.config/git"]
+[permissions."dotfiles".filesystem."~/.config/git"]
 "." = "read"
 ".env" = "deny"
 "*/**/.env" = "deny"
 
-[permissions."dotfiles-secure".filesystem."~/.config/gh"]
+[permissions."dotfiles".filesystem."~/.config/gh"]
 "." = "read"
 ".env" = "deny"
 "*/**/.env" = "deny"
 
-[permissions."dotfiles-secure".filesystem.":workspace_roots"]
+[permissions."dotfiles".filesystem.":workspace_roots"]
 "." = "write"
 ".env" = "deny"
 "*/**/.env" = "deny"
 "**/*.key" = "deny"
 "**/credentials.json" = "deny"
 
-[permissions."dotfiles-secure".filesystem."/tmp/codex"]
+[permissions."dotfiles".filesystem."/tmp/codex"]
 "." = "write"
 "**/.env" = "deny"
 "**/*.key" = "deny"
 "**/credentials.json" = "deny"
 
-[permissions."dotfiles-secure".network]
+[permissions."dotfiles".network]
 enabled = true
 
-[permissions."dotfiles-secure".network.domains]
+[permissions."dotfiles".network.domains]
 "registry.npmjs.org" = "allow"
 "**.github.com" = "allow"
 "denied.example" = "deny"
@@ -143,7 +143,7 @@ enabled = true
 } else if (command === "rule") {
   const [path, key, value] = args as [string, string, string];
   const contents = readFileSync(path, "utf8");
-  const marker = '[permissions."dotfiles-secure".filesystem]\n';
+  const marker = '[permissions."dotfiles".filesystem]\n';
   if (!contents.includes(marker)) throw new Error("filesystem table missing");
   writeFileSync(
     path,
@@ -164,8 +164,8 @@ enabled = true
 } else if (command === "drop-scratch") {
   const [path] = args as [string];
   const contents = readFileSync(path, "utf8");
-  const start = '[permissions."dotfiles-secure".filesystem."/tmp/codex"]\n';
-  const end = '\n[permissions."dotfiles-secure".network]\n';
+  const start = '[permissions."dotfiles".filesystem."/tmp/codex"]\n';
+  const end = '\n[permissions."dotfiles".network]\n';
   if (!contents.includes(start) || !contents.includes(end))
     throw new Error("scratch table missing");
   const [before, rest] = contents.split(start, 2) as [string, string];

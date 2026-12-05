@@ -1,3 +1,4 @@
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -277,7 +278,11 @@ function deniedFiles(runtime: unknown) {
   if (!isTable(runtime) || typeof runtime.requirements !== "string")
     throw new Error("invalid saved permission requirements");
   const parsed = parse(runtime.requirements, { integersAsBigInt: true, useLegacyDate: false });
-  const profile = isTable(parsed.permissions) ? parsed.permissions["dotfiles-secure"] : undefined;
+  // Retained sessions from before the name migration still return under their saved rules.
+  const name = parsed.default_permissions ?? "dotfiles-secure";
+  if (name !== MANAGED_PERMISSION_PROFILE && name !== "dotfiles-secure")
+    throw new Error("invalid saved permission requirements");
+  const profile = isTable(parsed.permissions) ? parsed.permissions[name] : undefined;
   if (!isTable(profile) || !isTable(profile.filesystem))
     throw new Error("invalid saved permission requirements");
   const workspace = profile.filesystem[":workspace_roots"];

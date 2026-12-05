@@ -1,3 +1,4 @@
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
 import { posix as path } from "node:path";
 import type { Repository } from "./git-context.ts";
 import { asciiJSON } from "./strict-json.ts";
@@ -276,6 +277,8 @@ function projectFilesystem(filesystem: unknown, repo: Repository): Table {
     add(name, value);
   }
 
+  if (projected[":root"] !== "deny")
+    throw new Error("raw filesystem root access must remain denied");
   if (!Object.hasOwn(projected, "/tmp/codex"))
     throw new Error("managed filesystem must allow private /tmp/codex scratch");
 
@@ -302,7 +305,7 @@ export function readManagedConfig(text: string, repo: Repository) {
   const profiles = Object.hasOwn(config, "permissions") ? config.permissions : {};
   delete config.permissions;
   if (!isTable(profiles)) throw new Error("managed permission profiles must be a table");
-  const profile = profiles["dotfiles-secure"];
+  const profile = profiles[MANAGED_PERMISSION_PROFILE];
   if (
     !isTable(profile) ||
     profile.extends !== ":workspace" ||
@@ -310,7 +313,9 @@ export function readManagedConfig(text: string, repo: Repository) {
     profile.network.enabled !== true ||
     !isTable(profile.network.domains)
   ) {
-    throw new Error("managed dotfiles-secure filesystem and network policy is required");
+    throw new Error(
+      `managed ${MANAGED_PERMISSION_PROFILE} filesystem and network policy is required`,
+    );
   }
   const domains: string[] = [];
   const denied: string[] = [];
@@ -323,7 +328,7 @@ export function readManagedConfig(text: string, repo: Repository) {
 
   profile.filesystem = projectFilesystem(profile.filesystem, repo);
   profile.workspace_roots = {};
-  config.default_permissions = "dotfiles-secure";
+  config.default_permissions = MANAGED_PERMISSION_PROFILE;
   return { config, profile, domains, denied };
 }
 

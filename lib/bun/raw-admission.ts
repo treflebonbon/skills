@@ -1,3 +1,4 @@
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -240,9 +241,9 @@ function publicRuntime(
 
   const local = gitRuntime(repo);
   const requirements = tomlDocument({
-    default_permissions: "dotfiles-secure",
-    allowed_permission_profiles: { "dotfiles-secure": true },
-    permissions: { "dotfiles-secure": profile },
+    default_permissions: MANAGED_PERMISSION_PROFILE,
+    allowed_permission_profiles: { [MANAGED_PERMISSION_PROFILE]: true },
+    permissions: { [MANAGED_PERMISSION_PROFILE]: profile },
   });
   const ca =
     process.env.CODEX_ISOLATION_CA_BUNDLE ||

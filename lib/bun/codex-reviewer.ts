@@ -1,10 +1,14 @@
 // Start a read-only reviewer Codex with access to its linked worktree metadata.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { findCLI } from "./cli-path.ts";
-import { strip } from "./coordination-json.ts";
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
+import { object, strip } from "./coordination-json.ts";
 import { gitEnvironment, InvalidContext, Repository } from "./git-context.ts";
 import { rawArguments, writeExecFrame } from "./raw-exec-frame.ts";
 import { asciiJSON } from "./strict-json.ts";
+import { parse } from "./vendor/smol-toml/parse.js";
 
 const BOUNDARY_OPTIONS = new Set([
   "--cd",
@@ -60,7 +64,7 @@ function validateArguments(args: string[]): void {
 }
 
 try {
-  const profile = "dotfiles-secure";
+  const profile = MANAGED_PERMISSION_PROFILE;
   const args = rawArguments();
   validateArguments(args);
 
@@ -71,6 +75,20 @@ try {
     .join(",");
   const codex = findCLI("codex");
   if (!codex) throw new InvalidContext("Codex CLI is required");
+
+  const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
+  const { permissions } = parse(readFileSync(join(codexHome, "config.toml"), "utf8"), {
+    integersAsBigInt: true,
+    useLegacyDate: false,
+  });
+  const managed = object(permissions) ? permissions[profile] : undefined;
+  if (
+    !object(managed) ||
+    managed.extends !== ":workspace" ||
+    !object(managed.filesystem) ||
+    managed.filesystem[":root"] !== "deny"
+  )
+    throw new InvalidContext(`sync the strict managed ${profile} permission profile before launch`);
 
   writeExecFrame(
     [

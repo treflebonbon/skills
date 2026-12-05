@@ -206,13 +206,13 @@ model = "gpt-6-astra"
 model_reasoning_effort = "low"
 model_provider = "isolated"
 approval_policy = "never"
-default_permissions = "dotfiles-secure"
+default_permissions = "dotfiles"
 web_search = "disabled"
 [features]
 shell_snapshot = false
-[permissions.dotfiles-secure]
+[permissions.dotfiles]
 extends = ":workspace"
-[permissions.dotfiles-secure.network]
+[permissions.dotfiles.network]
 enabled = true
 [model_providers.isolated]
 name = "Fixed model gateway"
@@ -223,7 +223,7 @@ request_max_retries = 0
 stream_max_retries = 0
 TOML
 {
-  printf '\n[permissions.dotfiles-secure.filesystem]\n'
+  printf '\n[permissions.dotfiles.filesystem]\n'
   git rev-parse --path-format=absolute --git-dir --git-common-dir | while IFS= read -r path; do
     printf '"%s"="write"\n' "$path"
   done

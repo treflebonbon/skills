@@ -1,3 +1,4 @@
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
 import { parseReasoningEffort } from "./devshell-environment.ts";
 import { InvalidContext } from "./git-context.ts";
 
@@ -48,8 +49,8 @@ export function validateCodexArguments(args: string[]) {
           ? arg.slice(2)
           : arg.slice(arg.indexOf("=") + 1);
       if (profile === undefined) throw new InvalidContext("missing permission profile value");
-      if (profile !== "dotfiles-secure")
-        throw new InvalidContext("permission profile must remain dotfiles-secure");
+      if (profile !== MANAGED_PERMISSION_PROFILE)
+        throw new InvalidContext(`permission profile must remain ${MANAGED_PERMISSION_PROFILE}`);
     } else if (arg === "features" || prohibited.has(arg.split("=", 1)[0]) || /^-[Csp]/.test(arg)) {
       throw new InvalidContext(`argument can replace the worktree runtime boundary: ${arg}`);
     }

@@ -11,7 +11,7 @@
 - 入力登録と結果返却には `lib/bun/prepare-file-safety.ts` で明示準備した file-safety cache が必要です。準備時に導入済みの Node.js、対応する Node-API header、C compiler を使います。 `lib/bun/run run lib/bun/prepare-file-safety.ts` を同じ plugin source と信頼済みのホスト環境で実行し、別の cache を使う場合は `TREFLEBONBON_FILE_SAFETY_DIR` を手順と通常利用で揃えます。
 - Linux／WSL2 のホストから直接 `devshell-env with-env --prepared` を使う場合は `bin/prepare-codex-launcher` で launcher を明示準備します。隔離内で使う `with-env` の用意は Nix 成果物で行います。 [ホスト launcher の準備](raw-codex-host-launcher.md)
 - 事前ビルド済み raw launcher の正規の store path を `CODEX_RAW_LAUNCHER`、同じ Nix derivation の `sourceSha256` を `CODEX_RAW_LAUNCHER_SOURCE_SHA256` に指定します。 [利用側 flake の準備](raw-codex-launcher-proof.md#利用側-flake-と-45-への引継ぎ)
-- managed Codex 設定にある `dotfiles-secure` permission profile と、その profile が参照する network allowlist
+- managed Codex 設定にある 厳格な `dotfiles` permission profile と、その profile が参照する network allowlist
 - Nix store 内の公開 CA bundle。`CODEX_ISOLATION_CA_BUNDLE`、`NIX_SSL_CERT_FILE`、`SSL_CERT_FILE` の順に選び、指定なし・Nix store 外は拒否します。
 
 隔離起動の対応は Linux／WSL2 です。Nix または flake がない、必要な tool が Nix store 外から選ばれた、linked worktree の Git ownership を検証できない、repo の trust や入力登録がない場合は隔離起動前に理由を表示して停止します。
@@ -30,6 +30,8 @@ skills の source を完全なコミット SHA に固定し、配布先と同じ
 
 ### dotfiles 側の切り替え
 
+先に厳格な `dotfiles` と互換用の `dotfiles-secure` を含む管理設定を同期します。固定版 0.4.4 の raw とレビュー役は、併存中も `dotfiles-secure` で起動できます。その後、新しい固定版を同期して両入口の `dotfiles` 選択を確認します。raw の旧入力登録で新規セッションを始める場合は、切り替え後に公開対象を確認して `devshell-env admit` を再実行します。保持済みセッションは再登録の前に返却してください。返却時にはセッションに保存したプロファイルの拒否規則を使います。
+
 1. `private_dot_local/bin/executable_devshell-env` の `codex`／`admit` と、グローバル `codex-worktree` は固定版 plugin の実行ファイルを選ぶため、公開入口のパスを引き継げます。保持済み session の `return` を dotfiles の入口から使う場合は、同じ転送対象に `return` を追加します。旧版の汎用 `devshell-env` が固定版から Python module `treflebonbon_skills.devshell_environment` を import していた場合、その module は #149 で撤去済みです（TypeScript 版は `lib/bun/devshell-environment.ts`）。pin の更新前に、dotfiles 側に旧 module の import と、その存在を確認する検査（`.chezmoitemplates/local-skills-legacy.py`）が残っていないかを確認し、残っていれば新しい実装と依存の検査へ更新します。あわせて汎用側の trust、`with-env`、Claude 用の準備・hook を新しい実装へ接続し、既存の dotenv 契約を確認します。dotfiles 側の現状はこの repo からは確認していません（未確認）。検証には dotfiles 側の `tests/claude-devshell-env.bats` と `tests/legacy-skills-retirement.bats` を使います。
 2. 利用側 flake でホストの Bun・Perl と Nix ツールを用意し、導入する版と同じ source から隔離用 launcher をビルドします。固定版の source で file-safety cache と、ホストの process 置換を使う場合の launcher cache を明示準備します。 [利用側での pin と launcher の準備](raw-codex-host-launcher.md#48-への引き継ぎ)
 3. 上記を揃えた版に `private_dot_config/nix-devshell/skills-plugin.json` の pin を更新し、通常の plugin 同期後に `sync-skills-plugin --verify-only` で照合します。公開入口と固定版の dispatch を dotfiles 側の raw fixture で確認します。
@@ -47,9 +49,9 @@ codex-worktree
 
 `FULL_COMMIT_SHA` は確認済みの現在の full `HEAD` です。`admit` はその `HEAD` から到達可能な Git 履歴全体と、引数で列挙したファイルの内容・実行属性を公開入力として記録します。初回登録時の index は `HEAD` と一致している必要があり、入力の symlink・hardlink・特殊ファイル、登録後に変わった入力、別 repository の trust を拒否します。ファイル名による秘密判定は行わないため、公開すると決めたファイルだけを人が列挙します。`.env`、鍵、認証ファイルや、それらを含む履歴は登録しないでください。
 
-入力登録時に managed `CODEX_HOME/config.toml` の `dotfiles-secure` profile と network domain allowlist を確認します。この package は profile の配布・導入や実効 policy の preflight を行いません。profile は起動前の導入条件で、存在しない・形式が合わない場合は `admit` が拒否します。起動 argv から permission profile、filesystem root、追加 workspace、sandbox、approval、remote を差し替える指定も拒否します。`model_reasoning_effort` の単一指定は引き続き受け付けます。
+入力登録時に managed `CODEX_HOME/config.toml` の `dotfiles` profile と network domain allowlist を確認します。この package は profile の配布・導入や実効 policy の preflight を行いません。profile は起動前の導入条件で、存在しない・形式が合わない場合は `admit` が拒否します。起動 argv から permission profile、filesystem root、追加 workspace、sandbox、approval、remote を差し替える指定も拒否します。`model_reasoning_effort` の単一指定は引き続き受け付けます。
 
-raw の permission requirements には、snapshot workspace と Git metadata、コピー済み Nix runtime、既知の deny pattern、network allow/deny だけを投影します。raw namespace に公開されない host HOME・XDG・Codex・GitHub 設定先への read grant は投影せず、host-only write grant と未知の path grant は `admit` で拒否します。profile が許可する `/tmp/codex` は外側 tmpfs 内に作る専用 scratch で、Codex の一時作業もその配下に置きます。ホストの `/tmp/codex` は bind しません。選択 profile と `default_permissions` は `dotfiles-secure` に固定し、requirements ファイルは隔離内で読み取り専用です。
+raw の permission requirements には、snapshot workspace と Git metadata、コピー済み Nix runtime、既知の deny pattern、network allow/deny だけを投影します。raw namespace に公開されない host HOME・XDG・Codex・GitHub 設定先への read grant は投影せず、host-only write grant と未知の path grant は `admit` で拒否します。profile が許可する `/tmp/codex` は外側 tmpfs 内に作る専用 scratch で、Codex の一時作業もその配下に置きます。ホストの `/tmp/codex` は bind しません。選択 profile と `default_permissions` は `dotfiles` に固定し、requirements ファイルは隔離内で読み取り専用です。Git common dir の write は隔離側にコピーした objects・refs・config に及びます。他 worktree の checkout と worktree 固有の管理情報は snapshot に入りません。ホストへは返却処理が対象 worktree の commit・index・通常ファイルを反映します。
 
 ## 隔離と復旧
 

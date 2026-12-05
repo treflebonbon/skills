@@ -3,39 +3,39 @@ model_reasoning_effort = "xhigh"
 model_provider = "isolated"
 approval_policy = "on-request"
 approvals_reviewer = "auto_review"
-default_permissions = "dotfiles-secure"
+default_permissions = "dotfiles"
 web_search = "disabled"
 
 [features]
 network_proxy = true
 shell_snapshot = false
 
-[permissions.dotfiles-secure]
+[permissions.dotfiles]
 extends = ":workspace"
 
-[permissions.dotfiles-secure.filesystem]
+[permissions.dotfiles.filesystem]
 ":root" = "deny"
 ":minimal" = "read"
 ":slash_tmp" = "deny"
 "/nix" = "read"
 
-[permissions.dotfiles-secure.filesystem.":workspace_roots"]
+[permissions.dotfiles.filesystem.":workspace_roots"]
 "." = "write"
 ".env" = "deny"
 "*/**/.env" = "deny"
 "**/*.key" = "deny"
 "**/credentials.json" = "deny"
 
-[permissions.dotfiles-secure.filesystem."/tmp/codex"]
+[permissions.dotfiles.filesystem."/tmp/codex"]
 "." = "write"
 "**/.env" = "deny"
 "**/*.key" = "deny"
 "**/credentials.json" = "deny"
 
-[permissions.dotfiles-secure.network]
+[permissions.dotfiles.network]
 enabled = true
 
-[permissions.dotfiles-secure.network.domains]
+[permissions.dotfiles.network.domains]
 "cache.nixos.org" = "allow"
 "*.github.com" = "allow"
 "github.com" = "allow"
