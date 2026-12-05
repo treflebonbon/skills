@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.5](https://github.com/treflebonbon/skills/compare/v0.4.4...v0.4.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **codex:** use the managed dotfiles profile for raw and reviewer ([#167](https://github.com/treflebonbon/skills/issues/167)) ([da66221](https://github.com/treflebonbon/skills/commit/da66221098dc5e946dcff1cdb319b7309917b0ff))
+
 ## [0.4.4](https://github.com/treflebonbon/skills/compare/v0.4.3...v0.4.4) (2026-11-30)
 
 
