@@ -77,10 +77,15 @@ try {
   if (!codex) throw new InvalidContext("Codex CLI is required");
 
   const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
-  const { permissions } = parse(readFileSync(join(codexHome, "config.toml"), "utf8"), {
-    integersAsBigInt: true,
-    useLegacyDate: false,
-  });
+  let permissions: unknown;
+  try {
+    ({ permissions } = parse(readFileSync(join(codexHome, "config.toml"), "utf8"), {
+      integersAsBigInt: true,
+      useLegacyDate: false,
+    }));
+  } catch {
+    throw new InvalidContext("cannot read the managed Codex permission configuration");
+  }
   const managed = object(permissions) ? permissions[profile] : undefined;
   if (
     !object(managed) ||

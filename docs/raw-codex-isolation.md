@@ -30,7 +30,7 @@ skills の source を完全なコミット SHA に固定し、配布先と同じ
 
 ### dotfiles 側の切り替え
 
-先に厳格な `dotfiles` と互換用の `dotfiles-secure` を含む管理設定を同期します。固定版 0.4.4 の raw とレビュー役は、併存中も `dotfiles-secure` で起動できます。その後、新しい固定版を同期して両入口の `dotfiles` 選択を確認します。raw の旧入力登録で新規セッションを始める場合は、切り替え後に公開対象を確認して `devshell-env admit` を再実行します。保持済みセッションは再登録の前に返却してください。返却時にはセッションに保存したプロファイルの拒否規則を使います。
+先に厳格な `dotfiles` と互換用の `dotfiles-secure` を含む管理設定を同期します。固定版 0.4.4 の raw とレビュー役は、併存中も `dotfiles-secure` で起動できます。その後、新しい固定版を同期して両入口の `dotfiles` 選択を確認します。raw の旧入力登録で新規セッションを始める場合は、切り替え後に公開対象を確認して `devshell-env admit` を再実行します。保持済みセッションは再登録の前に返却してください。再登録は index が HEAD と一致する状態で行います。返却時にはセッションに保存したプロファイルの拒否規則を使います。
 
 1. `private_dot_local/bin/executable_devshell-env` の `codex`／`admit` と、グローバル `codex-worktree` は固定版 plugin の実行ファイルを選ぶため、公開入口のパスを引き継げます。保持済み session の `return` を dotfiles の入口から使う場合は、同じ転送対象に `return` を追加します。旧版の汎用 `devshell-env` が固定版から Python module `treflebonbon_skills.devshell_environment` を import していた場合、その module は #149 で撤去済みです（TypeScript 版は `lib/bun/devshell-environment.ts`）。pin の更新前に、dotfiles 側に旧 module の import と、その存在を確認する検査（`.chezmoitemplates/local-skills-legacy.py`）が残っていないかを確認し、残っていれば新しい実装と依存の検査へ更新します。あわせて汎用側の trust、`with-env`、Claude 用の準備・hook を新しい実装へ接続し、既存の dotenv 契約を確認します。dotfiles 側の現状はこの repo からは確認していません（未確認）。検証には dotfiles 側の `tests/claude-devshell-env.bats` と `tests/legacy-skills-retirement.bats` を使います。
 2. 利用側 flake でホストの Bun・Perl と Nix ツールを用意し、導入する版と同じ source から隔離用 launcher をビルドします。固定版の source で file-safety cache と、ホストの process 置換を使う場合の launcher cache を明示準備します。 [利用側での pin と launcher の準備](raw-codex-host-launcher.md#48-への引き継ぎ)

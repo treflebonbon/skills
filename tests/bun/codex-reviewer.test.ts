@@ -225,6 +225,18 @@ test("同名の旧 workspace プロファイルでは reviewer を起動しな�
   expect(result.stdout.length).toBe(0);
 });
 
+test("不正な管理 TOML を、設定行を表示せずに拒否する", () => {
+  const { config, run } = fixture(corpus.cases.linked, "linked");
+  writeFileSync(config, 'token = "fixture-only-value" trailing\n');
+  const result = run([join(root, "lib/bun/run"), "run", join(root, "lib/bun/codex-reviewer.ts")]);
+  expect(result.status).toBe(1);
+  expect(result.stderr.toString()).toContain(
+    "cannot read the managed Codex permission configuration",
+  );
+  expect(result.stderr.toString()).not.toContain("fixture-only-value");
+  expect(result.stdout.length).toBe(0);
+});
+
 test("launcher が未準備なら Python に戻らず準備手順を案内して停止する", () => {
   const item = corpus.cases.linked as Case;
   const { base, capture, run } = fixture(item, "linked");
