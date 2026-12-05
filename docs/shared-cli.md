@@ -66,11 +66,11 @@ CodeRabbit の `head_evidence` は、サマリーで見つけた HEAD を `{sour
 
 ## `codex-reviewer` の read-only 起動
 
-通常起動は `dotfiles-secure`を選択する。引数で `-C`、worktree、sandbox、profile、remote、権限変更を指定することはできない。`-c` / `--config` は model 関連 key だけを許可し、`--` の後は Codex に positional arguments として渡す。
+通常起動は管理設定の `dotfiles` を選択する。先に厳格なプロファイルを同期する。引数で `-C`、worktree、sandbox、profile、remote、権限変更を指定することはできない。`-c` / `--config` は model 関連 key だけを許可し、`--` の後は Codex に positional arguments として渡す。
 
-公開入口 `bin/codex-reviewer` は、すべての OS で `lib/bun/codex-reviewer.ts` を[ホスト launcher](raw-codex-host-launcher.md)から起動し、同じ PID で Codex を `exec` する。launcher が未準備または不一致なら Python に戻らず、`bin/prepare-codex-launcher` の明示実行を案内して終了コード1で停止する。argv と拒否は、移行前に採取した `tests/fixtures/codex-reviewer-python.json` と照合する。macOS の終了保証は準備子の process group までで、Linux／WSL2 とは異なる。 [ADR 0008](adr/0008-macos-process-group-containment.md)
+公開入口 `bin/codex-reviewer` は、すべての OS で `lib/bun/codex-reviewer.ts` を[ホスト launcher](raw-codex-host-launcher.md)から起動し、同じ PID で Codex を `exec` する。launcher が未準備または不一致なら Python に戻らず、`bin/prepare-codex-launcher` の明示実行を案内して終了コード1で停止する。プロファイル名の切り替えを反映した argv と拒否は、移行前に採取した `tests/fixtures/codex-reviewer-python.json` と照合する。macOS の終了保証は準備子の process group までで、Linux／WSL2 とは異なる。 [ADR 0008](adr/0008-macos-process-group-containment.md)
 
-この起動は linked worktree の正確な Git metadata に read-only access を加える。profile 欠損や実効性の preflight は行わず、Codex の起動失敗をそのまま返す。別 profile や通常起動へ切り替えない。Codex の秘密情報は隔離しない。
+この起動は linked worktree を照合した後、管理設定に `:workspace` を継承し `:root` を拒否する `dotfiles` があることを確認する。対象の Git dir と Git common dir に read を加える。common dir に含まれる同一 repository の共有 objects・refs・config と別 worktree の管理情報も読める。Codex は共有 Git 管理情報への書き込みと、プロファイルの許可外にある checkout へのアクセスを拒否する。レビュー役のホスト認証は利用者環境に残る。
 
 ## Bun CLI の起動
 

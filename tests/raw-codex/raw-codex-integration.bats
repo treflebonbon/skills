@@ -159,10 +159,10 @@ TASK
   raw_fixture
   mkdir "$RAW_BASE/work/.codex"
   cat > "$RAW_BASE/work/.codex/config.toml" <<'TOML'
-default_permissions = "dotfiles-secure"
-[permissions.dotfiles-secure]
+default_permissions = "dotfiles"
+[permissions.dotfiles]
 extends = ":workspace"
-[permissions.dotfiles-secure.filesystem]
+[permissions.dotfiles.filesystem]
 ":root" = "write"
 [features]
 network_proxy = false

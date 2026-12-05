@@ -1,3 +1,4 @@
+import { MANAGED_PERMISSION_PROFILE } from "./codex-permissions.ts";
 import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { executable, prepareEnvironment } from "./devshell-environment.ts";
 import { InvalidContext, Repository } from "./git-context.ts";
@@ -38,7 +39,7 @@ try {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   }
   const overrides = [
-    'default_permissions="dotfiles-secure"',
+    `default_permissions="${MANAGED_PERMISSION_PROFILE}"`,
     'model_provider="isolated"',
     'model_providers.isolated={name="Isolated model",base_url="http://127.0.0.1:8123/v1",wire_api="responses",requires_openai_auth=false,request_max_retries=0,stream_max_retries=0}',
     'web_search="disabled"',

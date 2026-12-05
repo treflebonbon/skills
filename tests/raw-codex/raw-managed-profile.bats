@@ -50,7 +50,7 @@ const filesystem = {
 };
 function normalized(rules) {
   const config = tomlDocument({
-    permissions: { "dotfiles-secure": {
+    permissions: { "dotfiles": {
       extends: ":workspace", network: { enabled: true, domains: { "cache.nixos.org": "allow" } },
       filesystem: rules,
     } },
@@ -90,6 +90,9 @@ TS
   mkdir -p "$RAW_BASE/state/treflebonbon-skills/plugin-sync" \
     "$RAW_BASE/state/treflebonbon-skills/legacy"
   printf 'host home only\n' >"$RAW_BASE/host-home-only.txt"
+  git -C "$RAW_BASE/repo" worktree add -qb sibling "$RAW_BASE/sibling"
+  printf 'host sibling checkout\n' >"$RAW_BASE/sibling/host-only.txt"
+  printf 'host sibling metadata\n' >"$RAW_BASE/repo/.git/worktrees/sibling/host-only.txt"
   raw_managed_profile
   printf 'public fixture\n' >"$RAW_BASE/work/fixture.txt"
   printf 'PRIVATE_NOTE_SECRET=dummy-scope-secret\n' >"$RAW_BASE/work/private-note"
@@ -124,6 +127,14 @@ for path in \
   test ! -L "$path"
 done
 bun requirements-check.ts "$@"
+git_dir="$(git rev-parse --absolute-git-dir)"
+common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+printf 'isolated worktree metadata\n' >"$git_dir/permission-probe"
+test "$(cat "$git_dir/permission-probe")" = 'isolated worktree metadata'
+git update-ref refs/heads/isolated-probe HEAD
+git show-ref --verify --quiet refs/heads/isolated-probe
+test ! -e "$common_dir/worktrees/sibling/host-only.txt"
+test ! -e "${PWD%/*}/sibling/host-only.txt"
 mkdir -p /tmp/codex/raw-profile-evidence
 printf 'private isolated evidence\n' >/tmp/codex/raw-profile-evidence/evidence.txt
 test "$(cat /tmp/codex/raw-profile-evidence/evidence.txt)" = 'private isolated evidence'
@@ -195,7 +206,7 @@ TASK
   raw_managed_profile
   cat >>"$RAW_BASE/home/.codex/config.toml" <<'TOML'
 
-[permissions."dotfiles-secure".filesystem."~"]
+[permissions."dotfiles".filesystem."~"]
 "." = "read"
 "work/private-note" = "deny"
 "work/read-only-note" = "read"
@@ -217,6 +228,8 @@ TOML
   after_secrets="$(raw_profile_workspace_secrets)"
   [ "$after_secrets" = "$before_secrets" ]
   [ ! -e "$RAW_BASE/state/private-write" ]
+  [ ! -e "$RAW_BASE/repo/.git/worktrees/work/permission-probe" ]
+  ! git -C "$RAW_BASE/repo" show-ref --verify --quiet refs/heads/isolated-probe
   [ "$(cat "$RAW_BASE/work/.env")" = 'RAW_DUMMY_SECRET=dummy-root-secret' ]
   [ "$(cat "$RAW_BASE/work/private-note")" = 'PRIVATE_NOTE_SECRET=dummy-scope-secret' ]
   [ "$(cat "$RAW_BASE/work/read-only-note")" = 'public read-only note' ]
