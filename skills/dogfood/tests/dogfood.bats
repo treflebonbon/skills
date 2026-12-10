@@ -156,6 +156,8 @@ EOF
 
   [ -n "$reject_line" ]
   [ "$reject_line" -lt "$preflight_line" ]
+  grep -Fq 'or `--extension`' <<<"$(sed -n "${reject_line}p" "$skill")"
+  grep -Fq '`--resume <path>` (no runner runs' "$skill"
 }
 
 @test "explore is opt-in and leaves the runner path unchanged" {
@@ -163,13 +165,12 @@ EOF
 
   grep -Fq -- '- `--explore`:' "$skill"
   grep -Fq 'Without `--explore`, behavior is unchanged.' "$skill"
-  grep -Fq 'Do not use the internal browser path for `--extension`' "$skill"
 }
 
 @test "explore cycles never count toward the zero-finding streak" {
   local skill="$PROJECT_ROOT/skills/dogfood/SKILL.md"
 
-  grep -Fq 'An exploration path run never counts toward the zero-finding streak.' "$skill"
+  grep -Fq 'A cycle run with `--explore` never counts either' "$skill"
 }
 
 @test "resume normalizes priority aliases and external evidence roots" {
