@@ -17,14 +17,14 @@ Codex: $treflebonbon-skills:dogfood <URL>
 Claude Code: /treflebonbon-skills:dogfood <URL>
 Antigravity CLI: /dogfood <URL>
 
-Add --annotate, --issues, or --resume <path> as needed.
+Add --annotate, --explore, --issues, or --resume <path> as needed.
 ```
 
 Without `--issues`, finish with the report and findings summary, including run/evidence status and warnings. Do not invoke `gh`, require GitHub authentication, ask about Issue creation, or load Issue-only procedures. `--issues` enables candidate review and creation after the user settles the candidates; it does not approve every finding automatically. `--issues` and `--resume` are skill options, not runner arguments.
 
 ## Steps
 
-0. Reject `--annotate` together with `--resume <path>` before preflight, worktree, report, browser, or GitHub operations. Do not silently drop either option. For an external `--resume <path>` with `--issues`, require an explicit `REPO=owner/name` before GitHub preflight; ask for the repository when missing. Never infer its destination from the caller's checkout. Without `--issues`, no repository is required.
+0. Reject `--annotate` together with `--resume <path>` before preflight, worktree, report, browser, or GitHub operations. Do not silently drop either option. Likewise reject `--explore` together with `--annotate` at the same point, because annotation is Playwright Dashboard only. For an external `--resume <path>` with `--issues`, require an explicit `REPO=owner/name` before GitHub preflight; ask for the repository when missing. Never infer its destination from the caller's checkout. Without `--issues`, no repository is required.
 1. `--issues` がある場合だけ、現在ロードされた `SKILL.md` の絶対ディレクトリーを `SKILL_DIR` に設定し、同梱 preflight を `REPO="${REPO:-}" bash "$SKILL_DIR/scripts/runtime-preflight.sh" --need gh-issues` で実行します。`PREFLIGHT_FAIL` なら停止します。指定された `REPO` は外部レポートの再開時も渡します。`--issues` がなければ GitHub preflight は省略します。`--issues` がない状態で `--parent` または `REPO` があれば、preflight その他の処理より前に拒否します。
 2. Read [references/index.md](references/index.md), then load only the reference files needed for the current phase.
 3. For a new run, resolve the required `TARGET_URL` and the local Git repository. With `--resume`, validate the existing report instead; no URL or local Git repository is required. Only with `--issues`, resolve the GitHub `REPO`, using the explicit destination for external resumed reports and otherwise defaulting to `gh repo view --json nameWithOwner`.
@@ -81,6 +81,10 @@ Without `--issues`, finish with the report and findings summary, including run/e
 9. Create approved issues with `gh issue create`, referencing paths relative to the resolved local evidence root (normally `dogfood-output/<session>/`). For an external resumed output, include its absolute local evidence root in the Issue source section. If `--parent #N` was explicitly supplied, append created sub-issue links to that parent.
 10. Report created, skipped, edited, and duplicate-suspect findings. Leave the worktree in place for evidence audit.
 
+## Exploration Path
+
+Only with `--explore`: after the runner finishes and before step 6, read [exploration.md](references/exploration.md) and inspect the same `TARGET_URL` beyond its initial page with an internal browser, falling back to `playwright-cli`. Append findings to the same `report.md`, marked with their path. Without `--explore`, behavior is unchanged. Do not use the internal browser path for `--extension`; MV3 targets stay on the Playwright runner. An exploration path run never counts toward the zero-finding streak.
+
 ## Scope Boundary
 
 This skill ends with the report and findings summary, or with approved Issue creation and its summary when `--issues` is supplied. Do not implement fixes, create code branches, commit application changes, push code, open implementation PRs, close issues, or run finalization inside this skill.
@@ -101,6 +105,7 @@ For multi-cycle requests, track cycle count and zero-finding streak separately f
 - `REPO`: optional `owner/name`, valid only with `--issues`; required for an external resumed report; otherwise defaults to the current GitHub repository.
 - `--issues`: opt into GitHub dedup, label lookup, candidate approval, and Issue creation. Without it, finish with the report and findings summary.
 - `--resume <path>`: optional existing dogfood output directory containing `report.md`. The directory is a read-only evidence root. It may be an output root or an individual `attempts/<id>/` directory. Legacy/external reports without run status are reviewed as status unknown and never count toward consecutive zero-finding cycles.
+- `--explore`: optional exploration path (internal browser, else `playwright-cli`) after the runner. Incompatible with `--annotate`.
 - `--annotate`: optional visual feedback collection through Playwright CLI. It waits for human submission after automated checks and is incompatible with `--resume`.
 - `--parent #N`: optional parent issue; requires `--issues`. Never infer a parent automatically.
 - `--auth-from <profile|notes>`: optional authentication context. Not yet supported by the Playwright runner; supplying it stops the run so authenticated dogfood does not degrade into an unauthenticated login-page check.
@@ -120,5 +125,6 @@ For multi-cycle requests, track cycle count and zero-finding streak separately f
 ## References
 
 - [index.md](references/index.md)
+- [exploration.md](references/exploration.md)
 - [mv3-extension.md](references/mv3-extension.md)
 - [mv3-spike.md](references/mv3-spike.md)
