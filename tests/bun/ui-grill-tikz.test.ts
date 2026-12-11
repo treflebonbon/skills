@@ -63,19 +63,33 @@ test("converts_tikz_to_a_checked_svg_with_lualatex_isolation", () => {
   expect(seen).not.toContain(`cwd=${t.dir}\n`);
 });
 
-test("missing_lualatex_exits_2_naming_the_tool", () => {
+const missingTools = (err: string) =>
+  err
+    .split("\n")
+    .filter((line) => line.startsWith("missing: "))
+    .map((line) => line.slice("missing: ".length));
+
+test("missing_lualatex_exits_2_naming_only_that_tool", () => {
   const t = setup({ lualatex: "missing" });
   const result = t.exec();
   expect(result.code).toBe(2);
-  expect(result.err).toContain("lualatex");
+  expect(missingTools(result.err)).toEqual(["lualatex"]);
   expect(existsSync(t.output)).toBe(false);
 });
 
-test("missing_pdftocairo_exits_2_naming_the_tool", () => {
+test("missing_pdftocairo_exits_2_naming_only_that_tool", () => {
   const t = setup({ pdftocairo: "missing" });
   const result = t.exec();
   expect(result.code).toBe(2);
-  expect(result.err).toContain("pdftocairo");
+  expect(missingTools(result.err)).toEqual(["pdftocairo"]);
+});
+
+test("both_tools_missing_exits_2_naming_both_so_one_install_covers_them", () => {
+  const t = setup({ lualatex: "missing", pdftocairo: "missing" });
+  const result = t.exec();
+  expect(result.code).toBe(2);
+  expect(missingTools(result.err)).toEqual(["lualatex", "pdftocairo"]);
+  expect(existsSync(t.output)).toBe(false);
 });
 
 test("compile_failure_exits_1_with_the_log", () => {

@@ -28,13 +28,14 @@ function main(args: string[]): number {
     console.error("usage: tikz-to-svg.ts <figure.tex> <out.svg>");
     return 1;
   }
-  for (const tool of ["lualatex", "pdftocairo"]) {
-    if (!Bun.which(tool)) {
-      console.error(
-        `${tool} not found: install TeX Live (lualatex, luatexja) and poppler (pdftocairo), or write the SVG by hand`,
-      );
-      return 2;
-    }
+  // Report every missing tool at once so one install covers them all.
+  const missing = ["lualatex", "pdftocairo"].filter((tool) => !Bun.which(tool));
+  if (missing.length) {
+    for (const tool of missing) console.error(`missing: ${tool}`);
+    console.error(
+      "install TeX Live (lualatex, luatexja) and poppler (pdftocairo), or write the SVG by hand",
+    );
+    return 2;
   }
   const body = readFileSync(args[0]!, "utf8");
   const primitive = body.match(FORBIDDEN);
