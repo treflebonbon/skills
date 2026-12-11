@@ -107,6 +107,19 @@ try {
   await page
     .getByLabel("レビュー対象", { exact: true })
     .selectOption("node:ts-recovery");
+  // Inspector: evidence is folded by default, the origin is a text badge,
+  // and the fold opens from the keyboard with the same content.
+  const inspector = page.getByLabel("根拠と指摘", { exact: true });
+  const fold = inspector.locator("details.evidence-fold").first();
+  assert.equal(await fold.getAttribute("open"), null);
+  assert.equal(await fold.locator("li").first().isVisible(), false);
+  assert.ok(
+    (await inspector.locator(".origin-badge").first().innerText()).length > 0
+  );
+  await fold.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await fold.locator("li").first().isVisible(), true);
+  assert.match(await fold.locator("li").first().innerText(), /参照版/u);
   await page
     .getByRole("button", {
       exact: true,
@@ -121,6 +134,67 @@ try {
   );
   const recovered = page.locator('[data-rule="rule-backorder"]');
   assert.equal(await recovered.getAttribute("open"), "");
+  // Relation diagram: elements are linked and selectable from the keyboard.
+  const diagram = page.getByLabel("検証の関係図", { exact: true });
+  await diagram.locator(".react-flow__edge").first().waitFor({ state: "attached" });
+  assert.ok((await diagram.locator(".react-flow__edge").count()) > 0);
+  const nodeButtons = diagram.locator(".relation-node button");
+  assert.ok((await nodeButtons.count()) >= 3);
+  assert.ok(
+    (await diagram.innerText()).includes("未分類") ||
+      (await diagram.innerText()).includes("業務ルール")
+  );
+  await nodeButtons.nth(1).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await diagram.locator(".relation-node button.active").count(), 1);
+  // Decision card: a candidate opens it from the keyboard; the answer is an ordinary comment.
+  await diagram
+    .locator(".relation-node button", {
+      hasText: "検証候補: 支払い拒否のAlloyモデルを維持する",
+    })
+    .focus();
+  await page.keyboard.press("Enter");
+  const card = page.getByLabel("判断カード", { exact: true });
+  const cardText = await card.innerText();
+  for (const expected of [
+    "検出したい誤り: ",
+    "保証しないこと: 探索範囲より大きい",
+    "守られなくなる範囲: 変化なし",
+    "判断: 維持",
+  ]) {
+    assert.ok(cardText.includes(expected), expected);
+  }
+  const answer = page.getByLabel("検証への指摘", { exact: true });
+  await answer.getByLabel("指摘を入力", { exact: false }).fill("カードへの回答");
+  await answer.getByRole("button", { exact: true, name: "指摘を追加" }).click();
+  assert.equal(await answer.locator(".comment").innerText(), "カードへの回答");
+  assert.ok((await answer.innerText()).includes("指摘の対象: "));
+  // Return the focus to the rule under review for the checks below.
+  await diagram
+    .locator(".relation-node button", {
+      hasText: "業務ルール: 在庫切れの注文は代替入荷で確定する",
+    })
+    .first()
+    .focus();
+  await page.keyboard.press("Enter");
+  // The panel opens after React re-renders; wait for it instead of racing it.
+  await recovered.evaluate(
+    (el) =>
+      new Promise((resolve) => {
+        const done = () => el.hasAttribute("open") && resolve();
+        new MutationObserver(done).observe(el, { attributes: true });
+        done();
+      })
+  );
+  assert.equal(await recovered.getAttribute("open"), "");
+  // Verification tab: rule evidence is folded; origin is a text badge.
+  const ruleFold = recovered.locator(":scope > details.evidence-fold").first();
+  assert.equal(await ruleFold.getAttribute("open"), null);
+  assert.equal(await ruleFold.locator("li").first().isVisible(), false);
+  assert.equal(
+    await recovered.locator(".provenance .origin-badge").innerText(),
+    "コードで確認"
+  );
   const recoveredText = await recovered.innerText();
   for (const expected of [
     "在庫切れを代替入荷で確定するテスト",
@@ -131,7 +205,7 @@ try {
     assert.ok(recoveredText.includes(expected), expected);
   }
   const declined = page.locator('[data-rule="rule-declined"]');
-  await declined.locator("summary").click();
+  await declined.locator(":scope > summary").click();
   const declinedText = await declined.innerText();
   assert.ok(
     declinedText.includes("検証の境界: ポート契約（AIの推測・構造は未確認）")
@@ -227,7 +301,7 @@ try {
   await page.getByLabel("指摘を入力").fill("予約の再試行があるならQuintを検討し直す");
   await page.getByRole("button", { exact: true, name: "指摘を追加" }).click();
   const confirmedRule = page.locator('[data-rule="rule-confirmed"]');
-  await confirmedRule.locator("summary").click();
+  await confirmedRule.locator(":scope > summary").click();
   const mbtText = await confirmedRule
     .getByLabel("検証手法: モデルベーステスト", { exact: true })
     .innerText();
@@ -245,18 +319,18 @@ try {
     ).includes("保証しないこと: 実装の正しさの証明ではない")
   );
   const notice = page.locator('[data-rule="rule-backorder-notice"]');
-  await notice.locator("summary").click();
+  await notice.locator(":scope > summary").click();
   const noticeText = await notice
     .getByLabel("検証手法: ミューテーションテスト", { exact: true })
     .innerText();
   assert.ok(noticeText.includes("判断: 保留"));
   assert.ok(noticeText.includes("改善案の業務ルールで、検出を確かめる既存テストがまだない"));
-  await confirmedRule.locator("summary").click();
+  await confirmedRule.locator(":scope > summary").click();
 
   // The comment typed here must target the rule, not the node still selected
   // on the model tab.
   const confirmed = page.locator('[data-rule="rule-confirmed"]');
-  await confirmed.locator("summary").click();
+  await confirmed.locator(":scope > summary").click();
   await confirmed
     .getByRole("button", { exact: true, name: "この業務ルールに指摘" })
     .click();
