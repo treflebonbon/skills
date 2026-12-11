@@ -59,6 +59,8 @@ CI の `typescript-evidence` は Bun 1.4.4 と `ast-grep 0.42.1` で `tests/help
 
 CI の `domain-modeling-studio` は、`scripts/build.mjs` で再生成したテンプレートが commit 済みの `dist/` と一致することを確かめ、Node suite と browser workflow（`npm --prefix skills/domain-modeling-studio run test:browser`）を実行します。browser workflow は lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使います。
 
+CI の `ui-grill-with-docs` は Bun 1.4.4 を導入し、`npm --prefix skills/ui-grill-with-docs run test:browser` で、生成した質問シートの実 browser 検査（カード移動・矢印キー・回答保持・未回答ジャンプ・コピー・再読込後の復元・狭幅・dark mode の図）を実行します。lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使い、`npm test` には含めません。シートの生成・検証（`tests/bun/ui-grill-sheet.test.ts`）と TikZ 変換スクリプト（`tests/bun/ui-grill-tikz.test.ts`、偽の `lualatex`・`pdftocairo` を使う）は通常の Bun suite で実行します。実物の `lualatex` と `pdftocairo` による変換は、両ツールのある環境で代表図を1つ変換して表示まで確認するもので、CI では実行しません。
+
 個別のブラウザー検証で追加の npm 依存が必要な場合も、対象の `package.json` と `package-lock.json` を checkout 外の一時ディレクトリにコピーし、そこで `npm ci` を実行します。
 
 ```sh

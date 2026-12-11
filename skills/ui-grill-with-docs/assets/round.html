@@ -17,15 +17,27 @@
       }
       * { box-sizing: border-box; }
       body { margin: 0; padding: 24px; }
-      main { max-width: 780px; margin-inline: auto; }
+      main { max-width: 1040px; margin-inline: auto; }
       h1 { font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.4; }
       h2, legend { font-size: 1.2rem; font-weight: 700; }
       p { line-height: 1.7; white-space: pre-wrap; }
-      h1, legend, p, label { overflow-wrap: anywhere; }
-      .meta, .hint { color: var(--muted); }
-      fieldset { min-width: 0; margin: 36px 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--line); }
+      h1, legend, p, label, li { overflow-wrap: anywhere; }
+      .meta, .hint, .consequence { color: var(--muted); }
+      .layout { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 24px; align-items: start; }
+      #card-list { position: sticky; top: 12px; }
+      #card-list > summary { cursor: pointer; font-weight: 700; padding-block: 8px; }
+      #card-list ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+      #card-list button { width: 100%; text-align: left; min-height: 44px; }
+      #card-list button[aria-current="true"] { background: light-dark(#e6eee5, #303e31); font-weight: 700; }
+      fieldset { min-width: 0; margin: 0; padding: 4px 0 0; border: 0; }
+      fieldset[hidden] { display: none; }
       legend { max-width: 100%; padding: 0 12px 0 0; }
+      .context p { margin-block: 0 12px; }
+      .question { font-weight: 700; }
       .recommendation { color: var(--accent); }
+      .figure { margin: 16px 0; }
+      .figure img { display: block; max-width: 100%; height: auto; background: #fff; color: #000; border: 1px solid var(--line); }
+      .figure figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
       .choice-row { display: grid; }
       details.comment { margin: 0 0 8px 28px; }
       details.comment > summary { color: var(--muted); cursor: pointer; }
@@ -33,14 +45,16 @@
       #jump { margin-block: 12px; }
       .choices { display: grid; gap: 4px; margin: 16px 0; }
       .choice { display: flex; align-items: baseline; gap: 10px; padding-block: 10px; cursor: pointer; }
+      .choice .text { display: grid; gap: 2px; }
       input { flex-shrink: 0; accent-color: var(--accent); }
       textarea { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 4px; font: inherit; line-height: 1.6; resize: vertical; }
       label[for] { display: block; margin-block: 16px 8px; }
       button { min-height: 44px; padding: 10px 16px; border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
       button:hover { background: light-dark(#e6eee5, #303e31); }
-      button:disabled { opacity: 0.6; cursor: wait; }
+      button:disabled { opacity: 0.6; cursor: not-allowed; }
       :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
       ::selection { background: light-dark(#cfe2ca, #405d3c); }
+      .pager { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; }
       .export { border-top: 2px solid var(--line); margin-top: 40px; padding-top: 12px; }
       .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
       #copy-status { min-height: 1.7em; }
@@ -51,18 +65,35 @@
       .sample-list, .sample-grid { display: grid; gap: 6px; }
       .sample-grid { grid-template-columns: 1fr 1fr; }
       .sample-item { border: 1px solid var(--line); padding: 12px; }
-      @media (max-width: 480px) { body { padding: 16px; } }
+      @media (max-width: 640px) {
+        body { padding: 16px; }
+        .layout { grid-template-columns: minmax(0, 1fr); }
+        #card-list { position: static; }
+      }
     </style>
   </head>
   <body>
     <main>
       <h1 id="title">ラウンド質問シート</h1>
       <p class="meta" id="round-label"></p>
-      <p>各質問に回答し、末尾の「回答をコピー」からチャットへ貼り付けてください。独自案は自由記述欄に書けます。空欄は「未回答」としてコピーされます。質問・選択肢へのコメントは判断材料として渡されますが、回答には数えません。</p>
+      <p>質問カードを1枚ずつ読み、回答してください。末尾の「回答をコピー」で全カードの回答をまとめてコピーし、チャットへ貼り付けます。独自案は自由記述欄に書けます。空欄は「未回答」としてコピーされます。質問・選択肢へのコメントは判断材料として渡されますが、回答には数えません。</p>
       <p class="hint" id="save-status" role="status"></p>
+      <p class="hint" id="load-error" role="alert" hidden></p>
       <button id="jump" type="button"></button>
       <noscript>回答の入力・保存・コピーにはJavaScriptを有効にしてください。</noscript>
-      <form id="questions"></form>
+      <div class="layout">
+        <details id="card-list" open>
+          <summary>質問一覧</summary>
+          <ol id="card-items"></ol>
+        </details>
+        <div>
+          <form id="questions"></form>
+          <div class="pager">
+            <button id="prev" type="button">前へ</button>
+            <button id="next" type="button">次へ</button>
+          </div>
+        </div>
+      </div>
       <section class="export" aria-labelledby="export-title">
         <h2 id="export-title">回答をチャットへ渡す</h2>
         <p id="progress" role="status"></p>
@@ -76,67 +107,17 @@
       </section>
     </main>
 
-    <!-- Replace this example with the current frontier. Escape < as \u003c in JSON. -->
-    <script id="round-data" type="application/json">
-      {
-        "sessionId": "example-product-list",
-        "roundId": "r1",
-        "title": "商品一覧の設計（記入例）",
-        "questions": [
-          {
-            "id": "layout",
-            "title": "一覧のレイアウト",
-            "prompt": "商品一覧では、名前の読み比べと画像の見比べのどちらを優先しますか？",
-            "type": "single",
-            "recommendation": "名前を読み比べやすいリスト表示を推奨します。",
-            "choices": [
-              { "id": "list", "label": "リスト表示 — 名前を読み比べやすい", "recommended": true },
-              { "id": "grid", "label": "グリッド表示 — 画像を見比べやすい" }
-            ]
-          },
-          {
-            "id": "fields",
-            "title": "一覧に載せる情報",
-            "prompt": "商品名に加えて、どの情報を表示しますか？ 複数選べます。",
-            "type": "multiple",
-            "recommendation": "購入判断に必要な価格の表示を推奨します。",
-            "choices": [
-              { "id": "price", "label": "価格", "recommended": true },
-              { "id": "stock", "label": "在庫状況" }
-            ]
-          },
-          {
-            "id": "concerns",
-            "title": "ほかに考慮したいこと",
-            "prompt": "一覧を使う場面で、気になっていることを教えてください。",
-            "type": "text",
-            "recommendation": "具体的な利用場面を1つ挙げることを推奨します。",
-            "choices": []
-          }
-        ]
-      }
-    </script>
-    <template id="visual-layout">
-      <div class="comparison" aria-label="一覧レイアウトの比較例">
-        <figure>
-          <figcaption>リスト表示</figcaption>
-          <div class="sample-list"><div class="sample-item">商品A</div><div class="sample-item">商品B</div></div>
-        </figure>
-        <figure>
-          <figcaption>グリッド表示</figcaption>
-          <div class="sample-grid"><div class="sample-item">商品A</div><div class="sample-item">商品B</div></div>
-        </figure>
-      </div>
-    </template>
+    <!--ROUND-->
     <script>
-      const round = JSON.parse(document.getElementById("round-data").textContent);
       const form = document.getElementById("questions");
       const output = document.getElementById("markdown");
       const saveStatus = document.getElementById("save-status");
       const copyStatus = document.getElementById("copy-status");
       const copyButton = document.getElementById("copy");
-      const storageKey = `ui-grill:${JSON.stringify([round.sessionId, round.roundId])}`;
-      const definition = JSON.stringify(round.questions);
+      const jump = document.getElementById("jump");
+      const prev = document.getElementById("prev");
+      const next = document.getElementById("next");
+      const items = document.getElementById("card-items");
       const controls = [];
       const element = (tag, text, className) => {
         const node = document.createElement(tag);
@@ -145,19 +126,49 @@
         return node;
       };
 
+      // Fail closed: a malformed sheet shows an error instead of a partial form.
+      let round;
+      try {
+        round = JSON.parse(document.getElementById("round-data").textContent);
+        const sound = round.questions.every(
+          (q) =>
+            Array.isArray(q.context) &&
+            q.context.length > 0 &&
+            Array.isArray(q.choices) &&
+            q.choices.every((c) => typeof c.consequence === "string" && c.consequence.trim()),
+        );
+        if (!sound) throw new Error("incomplete cards");
+      } catch {
+        const error = document.getElementById("load-error");
+        error.hidden = false;
+        error.textContent = "このシートのデータを読み込めません。シートを作り直してください（sheet.ts generate）。";
+        throw new Error("invalid round data");
+      }
+      const storageKey = `ui-grill:${JSON.stringify([round.sessionId, round.roundId])}`;
+      // Question definitions carry a digest instead of figure bodies, so drafts stay small.
+      const definition = JSON.stringify(round.questions);
+      let current = 0;
+
       document.title = round.title;
       document.getElementById("title").textContent = round.title;
       document.getElementById("round-label").textContent = `${round.sessionId} / ${round.roundId}`;
 
       round.questions.forEach((question, index) => {
         const fieldset = element("fieldset");
+        fieldset.dataset.card = question.id;
+        fieldset.hidden = index !== 0;
         fieldset.append(element("legend", `Q${index + 1}. ${question.title}`));
-        const prompt = element("p", question.prompt);
+        const context = element("div", undefined, "context");
+        for (const paragraph of question.context) context.append(element("p", paragraph));
+        fieldset.append(context);
+        const figure = document.getElementById(`figure-${question.id}`);
+        if (figure) fieldset.append(figure.content.cloneNode(true));
+        const visual = document.getElementById(`visual-${question.id}`);
+        if (visual) fieldset.append(visual.content.cloneNode(true));
+        const prompt = element("p", question.prompt, "question");
         prompt.id = `prompt-${index}`;
         fieldset.setAttribute("aria-describedby", prompt.id);
         fieldset.append(prompt, element("p", `推奨: ${question.recommendation}`, "recommendation"));
-        const visual = document.getElementById(`visual-${question.id}`);
-        if (visual) fieldset.append(visual.content.cloneNode(true));
 
         const choices = element("div", undefined, "choices");
         const choiceComments = Object.create(null);
@@ -167,7 +178,12 @@
           input.type = question.type === "multiple" ? "checkbox" : "radio";
           input.name = `question-${index}`;
           input.value = choice.id;
-          label.append(input, element("span", `${choice.label}${choice.recommended ? " (推奨)" : ""}`));
+          const text = element("span", undefined, "text");
+          text.append(
+            element("span", `${choice.label}${choice.recommended ? " (推奨)" : ""}`),
+            element("span", `選ぶと: ${choice.consequence}`, "consequence"),
+          );
+          label.append(input, text);
           const row = element("div", undefined, "choice-row");
           const details = element("details", undefined, "comment");
           const area = element("textarea");
@@ -202,7 +218,44 @@
         commentLabel.htmlFor = comment.id;
         fieldset.append(label, note, commentLabel, comment);
         form.append(fieldset);
-        controls.push({ question, inputs, note, comment, choiceComments, fieldset });
+
+        const item = element("li");
+        const nav = element("button", undefined);
+        nav.type = "button";
+        nav.dataset.nav = question.id;
+        nav.addEventListener("click", () => showCard(index));
+        item.append(nav);
+        items.append(item);
+        controls.push({ question, inputs, note, comment, choiceComments, fieldset, nav });
+      });
+
+      // The card list opens by default on wide screens and collapses on narrow ones.
+      if (window.matchMedia("(max-width: 640px)").matches) document.getElementById("card-list").open = false;
+
+      function showCard(index, focus) {
+        current = Math.max(0, Math.min(controls.length - 1, index));
+        controls.forEach(({ fieldset, nav }, i) => {
+          fieldset.hidden = i !== current;
+          if (i === current) nav.setAttribute("aria-current", "true");
+          else nav.removeAttribute("aria-current");
+        });
+        prev.disabled = current === 0;
+        next.disabled = current === controls.length - 1;
+        if (focus) {
+          const { inputs, note } = controls[current];
+          (inputs[0] || note).focus();
+        }
+      }
+      prev.addEventListener("click", () => showCard(current - 1));
+      next.addEventListener("click", () => showCard(current + 1));
+      // Arrow keys keep their native job in fields and during IME composition.
+      document.addEventListener("keydown", (event) => {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+        if (event.key === "ArrowLeft") showCard(current - 1);
+        else if (event.key === "ArrowRight") showCard(current + 1);
+        else return;
+        event.preventDefault();
       });
 
       function answers() {
@@ -217,18 +270,17 @@
 
       // Comments are context for the decision, never an answer.
       const isAnswered = (answer) => answer.selected.length > 0 || answer.note.trim() !== "";
+      const markdownText = (value) => String(value).replace(/[\\`*_{}[\]()#+\-.!|>~<]/g, "\\$&");
       const quote = (text) => text.split(/\r?\n/).map((line) => `> ${markdownText(line)}`);
 
-      const markdownText = (value) => String(value).replace(/[\\`*_{}[\]()#+\-.!|>~<]/g, "\\$&");
-
       function renderOutput() {
-        const current = answers();
+        const all = answers();
         const lines = [
           `# ${markdownText(round.title)} — 回答`,
           `セッション: ${markdownText(round.sessionId)}`,
           `ラウンド: ${markdownText(round.roundId)}`,
         ];
-        current.forEach((answer, index) => {
+        all.forEach((answer, index) => {
           const question = round.questions[index];
           lines.push("", `## Q${index + 1}. ${markdownText(question.title)}`, "", markdownText(question.prompt), "");
           const selected = question.choices.filter((choice) => answer.selected.includes(choice.id));
@@ -247,23 +299,23 @@
           }
         });
         output.value = `${lines.join("\n")}\n`;
-        const answered = current.filter(isAnswered).length;
-        document.getElementById("progress").textContent = `${current.length}問中${answered}問に回答済み`;
-        jump.textContent = answered === current.length ? "すべて回答済み" : `未回答 ${current.length - answered} 件 — 次の未回答へ`;
-        jump.disabled = answered === current.length;
+        const answered = all.filter(isAnswered).length;
+        document.getElementById("progress").textContent = `${all.length}問中${answered}問に回答済み`;
+        jump.textContent = answered === all.length ? "すべて回答済み" : `未回答 ${all.length - answered} 件 — 次の未回答へ`;
+        jump.disabled = answered === all.length;
+        controls.forEach(({ nav }, i) => {
+          nav.textContent = `${isAnswered(all[i]) ? "✓" : "○"} Q${i + 1}. ${round.questions[i].title}`;
+          nav.setAttribute("aria-label", `Q${i + 1}. ${round.questions[i].title}（${isAnswered(all[i]) ? "回答済み" : "未回答"}）`);
+        });
       }
 
-      const jump = document.getElementById("jump");
-      let jumpFrom = -1;
+      // Starts from the card on screen, wraps around, and moves focus to the target.
       jump.addEventListener("click", () => {
-        const current = answers();
-        for (let step = 1; step <= current.length; step += 1) {
-          const index = (jumpFrom + step) % current.length;
-          if (isAnswered(current[index])) continue;
-          jumpFrom = index;
-          const { fieldset, inputs, note } = controls[index];
-          fieldset.scrollIntoView({ block: "start" });
-          (inputs[0] || note).focus({ preventScroll: true });
+        const all = answers();
+        for (let step = 1; step <= all.length; step += 1) {
+          const index = (current + step) % all.length;
+          if (isAnswered(all[index])) continue;
+          showCard(index, true);
           return;
         }
       });
@@ -331,6 +383,7 @@
       });
       restoreDraft();
       renderOutput();
+      showCard(0);
     </script>
   </body>
 </html>

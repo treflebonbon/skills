@@ -1,0 +1,48 @@
+{
+  "sessionId": "example-product-list",
+  "roundId": "r1",
+  "title": "商品一覧の設計（記入例）",
+  "questions": [
+    {
+      "id": "layout",
+      "title": "一覧のレイアウト",
+      "context": [
+        "商品一覧は、利用者が購入前に商品を探す画面です。商品は数百件あり、名前の読み比べと画像の見比べの両方が起こります。",
+        "いまの画面は名前だけを縦に並べており、画像は詳細画面まで見えません。"
+      ],
+      "figure": {
+        "caption": "利用者が一覧から詳細へ進む流れ",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 60\" width=\"240\" height=\"60\"><rect x=\"4\" y=\"14\" width=\"80\" height=\"32\" fill=\"none\" stroke=\"#000\"/><text x=\"44\" y=\"34\" font-size=\"12\" text-anchor=\"middle\">一覧</text><path d=\"M84 30L150 30\" stroke=\"#000\" fill=\"none\"/><path d=\"M150 30L142 26M150 30L142 34\" stroke=\"#000\" fill=\"none\"/><rect x=\"154\" y=\"14\" width=\"80\" height=\"32\" fill=\"none\" stroke=\"#000\"/><text x=\"194\" y=\"34\" font-size=\"12\" text-anchor=\"middle\">詳細</text></svg>"
+      },
+      "mockup": "<div class=\"comparison\" aria-label=\"一覧レイアウトの比較例\"><figure><figcaption>リスト表示</figcaption><div class=\"sample-list\"><div class=\"sample-item\">商品A</div><div class=\"sample-item\">商品B</div></div></figure><figure><figcaption>グリッド表示</figcaption><div class=\"sample-grid\"><div class=\"sample-item\">商品A</div><div class=\"sample-item\">商品B</div></div></figure></div>",
+      "prompt": "商品一覧では、名前の読み比べと画像の見比べのどちらを優先しますか？",
+      "type": "single",
+      "recommendation": "名前を読み比べやすいリスト表示を推奨します。購入判断は名前と価格で行われる場面が多いためです。",
+      "choices": [
+        { "id": "list", "label": "リスト表示", "consequence": "名前を読み比べやすいが、画像は詳細画面まで見えない。", "recommended": true },
+        { "id": "grid", "label": "グリッド表示", "consequence": "画像を見比べやすいが、長い商品名は途中で切れる。" }
+      ]
+    },
+    {
+      "id": "fields",
+      "title": "一覧に載せる情報",
+      "context": ["商品名のほかに、一覧へ載せる情報を選びます。載せるほど一覧は縦に長くなります。"],
+      "prompt": "商品名に加えて、どの情報を表示しますか？ 複数選べます。",
+      "type": "multiple",
+      "recommendation": "購入判断に必要な価格の表示を推奨します。",
+      "choices": [
+        { "id": "price", "label": "価格", "consequence": "比較しやすくなり、一覧の1行が少し長くなる。", "recommended": true },
+        { "id": "stock", "label": "在庫状況", "consequence": "売り切れを早く知らせられるが、在庫の更新遅れが表示に出る。" }
+      ]
+    },
+    {
+      "id": "concerns",
+      "title": "ほかに考慮したいこと",
+      "context": ["上の2問に入らない懸念を自由に書いてください。"],
+      "prompt": "一覧を使う場面で、気になっていることを教えてください。",
+      "type": "text",
+      "recommendation": "具体的な利用場面を1つ挙げることを推奨します。",
+      "choices": []
+    }
+  ]
+}
