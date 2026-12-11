@@ -61,6 +61,8 @@ CI の `domain-modeling-studio` は、`scripts/build.mjs` で再生成したテ�
 
 CI の `ui-grill-with-docs` は Bun 1.4.4 を導入し、`npm --prefix skills/ui-grill-with-docs run test:browser` で、生成した質問シートの実 browser 検査（カード移動・矢印キー・回答保持・未回答ジャンプ・コピー・再読込後の復元・狭幅・dark mode の図）を実行します。lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使い、`npm test` には含めません。シートの生成・検証（`tests/bun/ui-grill-sheet.test.ts`）と TikZ 変換スクリプト（`tests/bun/ui-grill-tikz.test.ts`、偽の `lualatex`・`pdftocairo` を使う）は通常の Bun suite で実行します。実物の `lualatex` と `pdftocairo` による変換は、両ツールのある環境で代表図を1つ変換して表示まで確認するもので、CI では実行しません。
 
+実物の変換は、2026-12-11 に次の環境で確認しました（#186）。Linux（WSL2）、TeX Live 2025（nixpkgs `texlive-2025-r78234`、LuaHBTeX 1.22.0、`luatexja` 20260130.1、`haranoaji` 20250811）、poppler 26.11.0。日本語入りの代表図（申請者・承認者・差し戻し）が、`tikz-to-svg.ts` で変換でき、`validateSvg` を通り、生成したシートで light・dark の両方で読めること、font database がない新しい `HOME` でも約 6 秒で変換できることを確認しました。確認で、出荷済みの設定が実物では動かないことが分かり、直しました。`--safer` は `luaotfload` が中止するので外しました。読み取り制限は `openin_any=p` だと `luaotfload` のフォント読み込みが失敗するので、`openin_any=r`（書き込みは `openout_any=p` のまま）にしました。`--no-shell-escape` は、`os.execute` と `\write18` による外部コマンドの実行を止めることを、`--shell-escape` との対照で確認しました。一方、Lua の `io.open` による読み取りは `openin_any` では止まらないため、図のソースに `\directlua` などを書けないようにする事前検査が、その側の実際の防壁です。実物のテスト（`real_conversion_of_a_japanese_figure_passes_the_svg_check`）は、両ツールがある環境でだけ実行され、ない環境ではスキップされます。
+
 個別のブラウザー検証で追加の npm 依存が必要な場合も、対象の `package.json` と `package-lock.json` を checkout 外の一時ディレクトリにコピーし、そこで `npm ci` を実行します。
 
 ```sh

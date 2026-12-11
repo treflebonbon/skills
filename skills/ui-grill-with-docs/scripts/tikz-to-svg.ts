@@ -15,9 +15,11 @@ const PREAMBLE = String.raw`\documentclass[tikz,border=1pt]{standalone}
 \tikzset{every picture/.style={line width=0.8pt}}
 \begin{document}
 `;
-// File access and Lua escapes. --safer and openin/openout=p are the barrier; this fails fast.
+// File access and Lua escapes, rejected before lualatex runs. --no-shell-escape blocks os.execute and
+// \write18, but nothing stops Lua file reads (--safer would, and it makes luaotfload abort), so this
+// list is the real barrier for the Lua side. Figures must still be agent-authored, never pasted text.
 const FORBIDDEN =
-  /\\(directlua|latelua|luaexec|write|immediate|openin|openout|read|input|include|usepackage|RequirePackage|scantokens|catcode)(?![A-Za-z])/;
+  /\\(directlua|latelua|lua[A-Za-z]*|write|immediate|openin|openout|read|input|include|usepackage|RequirePackage|scantokens|catcode|csname)(?![A-Za-z])/;
 
 function run(command: string[], cwd: string, env: Record<string, string>) {
   return Bun.spawnSync(command, { cwd, env, stdout: "pipe", stderr: "pipe", timeout: 120_000 });
@@ -49,19 +51,13 @@ function main(args: string[]): number {
     const env = {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? work,
-      openin_any: "p",
+      // "p" (paranoid) makes luaotfload fail to load fonts; "r" still blocks dotfiles and parent paths.
+      openin_any: "r",
       openout_any: "p",
       shell_escape: "f",
     };
     const tex = run(
-      [
-        "lualatex",
-        "--no-shell-escape",
-        "--safer",
-        "-interaction=nonstopmode",
-        "-halt-on-error",
-        "figure.tex",
-      ],
+      ["lualatex", "--no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "figure.tex"],
       work,
       env,
     );
