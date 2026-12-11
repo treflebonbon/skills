@@ -109,3 +109,13 @@ _Avoid_: 本番レシピ
 **試験レシピ**:
 固定 SHA を検証するためだけの、Sprites 向けの検証用レシピ。認証情報を渡さず push もできないので、日常には使わない。**日常用レシピ**に置き換える。
 _Avoid_: パイロット, 日常用レシピ
+
+## dogfood の検査経路
+
+**内部ブラウザ**:
+実行中のアプリ（Orca ADE、Claude Desktop、ChatGPT Desktop）が自前で持つ browser。利用者のブラウザーとは別で、エージェントが能力（URL を開く、操作する、screenshot を撮る、console を読む）として使う。拡張のロードはできない前提で扱う。
+_Avoid_: 組み込みブラウザ, 内蔵ブラウザ
+
+**探索経路**:
+Playwright runner が見ない遷移や操作を、エージェントが**内部ブラウザ**（無ければ `playwright-cli`）で調べる dogfood の経路。`--explore` で opt-in し、runner の初期ページ検査の後に同じ対象へ行う。決定的でないため、連続ゼロ件の数に入れない。
+_Avoid_: 手動探索, 自由探索

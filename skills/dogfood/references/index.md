@@ -20,6 +20,10 @@ Only with `--issues`:
 - [severity-label-mapping.md](severity-label-mapping.md) — map dogfood severity/category to repository labels with fallback.
 - [issue-body-template.md](issue-body-template.md) — render approved findings into GitHub Issue bodies.
 
+Only with `--explore`:
+
+- [exploration.md](exploration.md) — 内部ブラウザ（無ければ `playwright-cli`）による探索経路。
+
 For verification or MV3 inspection:
 
 - [verification.md](verification.md) — smoke and end-to-end verification guidance.

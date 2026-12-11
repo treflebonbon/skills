@@ -47,8 +47,11 @@ Within each block, extract these fields when present:
 - `Actual`
 - `Steps to reproduce`
 - `Evidence`
+- `Path`: `runner` (default when absent) or `explore`
 
 If a field is absent, keep the original prose in `description` rather than inventing details.
+
+Exploration-path findings use the same fields and evidence rules with `Path: explore`. Missing required exploration evidence (see `exploration.md`) makes `Evidence status: partial` with a warning.
 
 Annotation-generated blocks use the same contract. Each rectangle defaults to `Medium` / `visual`, uses its frame URL, and retains the full comment, coordinates, and viewport in `Actual`. Its evidence includes the annotated PNG, ARIA snapshot, and `annotations/response.json`. Overall feedback without a rectangle is one candidate. An empty annotation submission creates no candidate.
 
