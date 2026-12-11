@@ -1,10 +1,10 @@
-# Model contract (schemaVersion 4)
+# Model contract (schemaVersion 5)
 
 The JSON document is the editable model, not raw React Flow props. The UI projects whitelisted fields into the graph: supplied HTML, styles and callbacks never execute. See `tests/fixture.mjs` for a minimal fictional example and `src/model.mjs` for the executable validator.
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "sessionId": "project-flow-unique-session",
   "revision": "r1",
   "basedOn": null,
@@ -31,7 +31,7 @@ The JSON document is the editable model, not raw React Flow props. The UI projec
 }
 ```
 
-A schemaVersion 2 document omits the three verification arrays and still opens; it reads as having no verification records. A schemaVersion 3 document opens as one without the schemaVersion 4 fields (scenario `rules`, candidate `method`/`property`/`plan`, existing test `method`, result `seed`/`counterexample`/`scope`); a schemaVersion 2 or 3 document carrying any of them is rejected as needing schemaVersion 4, and an older template rejects a schemaVersion 4 document, so no field round-trips undisplayed. IDs (`sessionId`, `revision`, nodes, edges, comments, scenarios, changes, rules, existing tests, verification candidates) start with an ASCII letter/digit, followed by up to 99 letters/digits/underscores/hyphens. Node and edge IDs share a namespace per model. Reuse IDs across current/proposed for the same concept. Names are Japanese business vocabulary; IDs are opaque identity.
+A schemaVersion 2 document omits the three verification arrays and still opens; it reads as having no verification records. A schemaVersion 3 document opens as one without the schemaVersion 4 fields (scenario `rules`, candidate `method`/`property`/`plan`, existing test `method`, result `seed`/`counterexample`/`scope`); a schemaVersion 2 or 3 document carrying any of them is rejected as needing schemaVersion 4, and an older template rejects a schemaVersion 4 document, so no field round-trips undisplayed. A schemaVersion 5 document additionally requires the top-level array `userStories` (may be empty); a schemaVersion 2–4 document carrying `userStories`, an existing test with empty `rules`, or a `DELETE` candidate without `rule` is rejected as needing schemaVersion 5 (or, for the last two, as failing the schemaVersion 4 checks), and an older template rejects a schemaVersion 5 document. Schema 5 still accepts every schemaVersion 4 field. IDs (`sessionId`, `revision`, nodes, edges, comments, scenarios, changes, rules, existing tests, verification candidates) start with an ASCII letter/digit, followed by up to 99 letters/digits/underscores/hyphens. Node and edge IDs share a namespace per model. Reuse IDs across current/proposed for the same concept. Names are Japanese business vocabulary; IDs are opaque identity.
 
 Evidence: `{ "path": "src/orders.ts", "symbol": "confirmOrder", "revision": "0000000000000000000000000000000000000000", "line": 42 }`. Repository and evidence revisions must be complete 40- or 64-character hexadecimal Git commit IDs (case-insensitive), never branch names, `HEAD`, or abbreviations. The all-zero examples are fictional: replace them with inspected commit IDs. `line` is optional; use an exact line only after inspection. Paths are repository-relative. A reference establishes only what was inspected at that version, not a guarantee that a changed proposal is implemented.
 
@@ -71,6 +71,10 @@ Scenario: `{ "id": "expiry", "title": "満了した依頼を拒否する", "mode
 Change candidate: `{ "id": "clarify-expiry", "title": "期限の案内を改善する", "reason": "合意した変更理由と検討事項", "status": "proposed", "evidence": [] }`. `status` is proposed/agreed. Evidence lists affected source locations. Changes are not implemented by the modeling skill.
 
 ## Verification (schemaVersion 4)
+
+User story (schemaVersion 5): `{ "id": "no-double-accept", "title": "二重受諾を防ぐ", "actor": "受注担当者", "want": "受諾済みの依頼を再受諾させない", "benefit": "二重に請求しない", "model": "current", "rules": ["accept-once"], "origin": "inference", "evidence": [] }`. `rules` holds at least one rule ID, all of the same `model` as the story. `origin`/`evidence` follow the usual provenance rule. A story shares the verification ID namespace and the comment target `view: "verification"`. Removing a story requires a `retired` record (`entity: "userStory"`, with `title`); a silently missing story, a lowered schemaVersion, or a retired ID reused for a different kind of record is held as a conflict. Retiring a rule a story still points at is rejected: update the story in the same revision. `verification.md` and the **検証** tab list each story.
+
+In schemaVersion 5 an existing test may have empty `rules` (a test that keeps no rule); a `DELETE` candidate for such tests only may omit `rule`, and its `reason` must state why no rule keeps them.
 
 Rule, existing test and verification candidate IDs share one namespace. A record's `origin` says where a claim comes from; a verification result says what actually happened to a test or formal model. Keep the two separate.
 
