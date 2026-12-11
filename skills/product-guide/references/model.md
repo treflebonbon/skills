@@ -37,7 +37,22 @@
 - 機能の必須項目は `name`・`purpose`（空でない文字列）・`flow`（1 件以上）。`availability` を含め他は省略でき、`operations`・`conditions`・`exceptions`・`constraints`・`actions` は空配列でもよい。提供状況が `unknown` / `proposed` の機能の `flow` には、コードが行うことだけを書き、提供済みとは書かない。
 - コードが無い `proposed` 機能の `flow` は、計画中であることだけを書き、`inferred` の根拠（`note` のみ。`commit`・`path` は不要）を引く。無関係なコードを根拠にしない。
 - `confirmedOn` は、その版を調査した日付。
-- 引用されない `unverified` の根拠は、モデルから落とす。`approved-decision` の根拠は `note` だけでよい（ADR 番号を書いてよい。`public` では根拠ごと出力に渡らない）。
+- 記録先の早見表:
+
+  | 事項                                   | 区分                                                 | 置き場所                                                                                                                             |
+  | -------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+  | 未承認・検討中（`proposed` を含む）    | `inferred`（`note` のみ）                            | `proposed` の機能の `flow`。機能にしない場合は `unconfirmed`                                                                         |
+  | コードで確認できない承認済み判断       | `approved-decision`                                  | `unconfirmed` に書く。根拠を引くときは `note` だけの根拠にする                                                                       |
+  | コードと承認済み判断の食い違い         | コード側 `code-verified`・判断側 `approved-decision` | `conflicts` だけ。`flow` などには書かず、食い違いのない事実で `flow` を書く                                                          |
+  | `removed` の機能（対象版に存在しない） | baseline の根拠                                      | `changes` だけ。`features` には入れず、`scope` には載せてよい。`baseline` がないときは `changes` を使えないので `unconfirmed` に書く |
+
+  `code-verified` にしてよいのは、根拠が指すシンボルまたは箇所の本体を読んで事実を確かめたものだけ。`collect-evidence` の出力を読まずに格上げしない。
+  `public` の自由記述に、閾値・金額・利用者に見えるエラー文など、利用者に見える値は書いてよい（書かないのはパス・シンボル・ID・ADR／issue 番号）。
+  `conflicts` の事項を `unconfirmed` に重複して書かない。食い違いのある値（上の例なら最低金額）は `conflicts` にだけ置き、`changes` の `summary` や `flow` には書かない。
+  `removed` の機能は、生成物では `changes` の項にだけ現れる（`features` の提供状況の節には出ない）。それが意図どおり。
+  `public` では「ADR」という語そのものも避けるのが安全（検査されるのは `ADR` の後の数字だが、言い換える方が漏れない）。
+
+- どの主張からも引用されない根拠は、区分を問わずモデルから落とす（`validate` は強制しないが、残さない）。`approved-decision` の根拠は `note` だけでよい。`public` では根拠ごと出力に渡らないので、`note` には ADR 番号や出典の文書名（`GLOSSARY.md` を含む。リポジトリの `GLOSSARY.md` と ADR は承認済みの出典）を書いてよい。
 - 根拠の版の一致検査は、`commit` を書いた根拠だけが対象。`code-verified` は `commit` が必須なので常に検査されるが、他の区分は `commit` が任意で、書かなければ版の一致は検査されない。
 - `summary` は現行の概要で、`proposed` の機能を現行として書かない（自由記述は検査できない）。`changes[].feature` が `proposed` の機能を指すとき、`removed` 以外（`added` / `changed` / `unchanged`）は拒否される。
 - `evidence.kind` は `code-verified` / `approved-decision` / `inferred` / `unverified`。`code-verified` には `commit` と `path` が必須で、`commit` は対象版と一致する。
