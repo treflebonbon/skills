@@ -192,15 +192,11 @@ try {
     .first()
     .focus();
   await page.keyboard.press("Enter");
-  // The panel opens after React re-renders; wait for it instead of racing it.
-  await recovered.evaluate(
-    (el) =>
-      new Promise((resolve) => {
-        const done = () => el.hasAttribute("open") && resolve();
-        new MutationObserver(done).observe(el, { attributes: true });
-        done();
-      })
-  );
+  // The panel opens after React re-renders; wait for it instead of racing it. The wait is bounded:
+  // an unbounded evaluate() hung CI for 3 minutes when the panel never opened.
+  await page.waitForFunction((el) => el.hasAttribute("open"), await recovered.elementHandle(), {
+    timeout: 15_000,
+  });
   assert.equal(await recovered.getAttribute("open"), "");
   // Verification tab: rule evidence is folded; origin is a text badge.
   const ruleFold = recovered.locator(":scope > details.evidence-fold").first();
