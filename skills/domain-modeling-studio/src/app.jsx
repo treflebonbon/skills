@@ -32,6 +32,7 @@ import {
   RESULT_SCOPE_LABEL,
   elementName,
   retiredLabel,
+  verificationGraph,
   verificationOf,
   validateDocument,
   signature,
@@ -233,6 +234,90 @@ const candidateLines = (c, testById) => [
     (id) => `対象の既存テスト: ${testById.get(id)?.title ?? id}`
   ),
 ];
+const LANE_HEADINGS = {
+  rule: "業務ルール",
+  story: "ストーリー",
+  unclassified: "未分類",
+  work: "既存テスト・検証候補",
+};
+const RelationNode = ({ data }) => (
+  <div className={`relation-node ${data.kind}`}>
+    <Handle type="target" position={Position.Left} isConnectable={false} />
+    {data.heading ? (
+      <strong className="lane-heading">{data.label}</strong>
+    ) : (
+      <button
+        aria-pressed={data.active}
+        className={data.active ? "active" : ""}
+        onClick={data.onSelect}
+      >
+        {data.label}
+      </button>
+    )}
+    <Handle type="source" position={Position.Right} isConnectable={false} />
+  </div>
+);
+const relationNodeTypes = { relation: RelationNode };
+// Read-only; selecting an element focuses its record id, like the list below.
+const VerificationDiagram = ({ doc, focus, setFocus }) => {
+  const graph = verificationGraph(doc);
+  if (graph.nodes.length === 0) {
+    return null;
+  }
+  const lanes = [...new Set(graph.nodes.map((n) => n.lane))];
+  const heading = (lane) => ({
+    data: { heading: true, kind: "heading", label: LANE_HEADINGS[lane] },
+    draggable: false,
+    id: `lane:${lane}`,
+    position: {
+      x: graph.nodes.find((n) => n.lane === lane).x,
+      y: -50,
+    },
+    selectable: false,
+    type: "relation",
+  });
+  return (
+    <section aria-label="検証の関係図" className="relation-diagram">
+      <h3>検証の関係図</h3>
+      <ReactFlow
+        edges={graph.edges.map((e) => ({
+          ...e,
+          markerEnd: { type: MarkerType.ArrowClosed },
+          style: { stroke: "#50676b", strokeWidth: 1.4 },
+        }))}
+        elementsSelectable={false}
+        fitView
+        maxZoom={1.5}
+        minZoom={0.15}
+        nodes={[
+          ...lanes.map(heading),
+          ...graph.nodes.map((n) => ({
+            data: {
+              active: focus === n.itemId,
+              kind: `${n.kind} ${n.note ? "flagged" : ""}`,
+              label: n.label,
+              onSelect: () => setFocus(n.itemId),
+            },
+            draggable: false,
+            focusable: false,
+            id: n.id,
+            position: { x: n.x, y: n.y },
+            type: "relation",
+          })),
+        ]}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        nodesFocusable={false}
+        nodeTypes={relationNodeTypes}
+        edgesFocusable={false}
+      >
+        <FitOnResize />
+        <Background gap={24} color="#d2dddd" />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+    </section>
+  );
+};
 // Read-only: corrections arrive as comments and the agent regenerates records.
 const VerificationPanel = ({ doc, focus, setFocus, children }) => {
   const { existingTests, rules, userStories, verificationCandidates } =
@@ -300,6 +385,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
           根拠（コードで確認・合意・推測・改善案）と検証結果（読んだのみ・未実行・実行結果・形式モデルの結果）は別の区分です。テストを読んだことは実行や合格を意味しません。
           {EXAMPLES_AND_PROPERTIES_NOTE}
         </p>
+        <VerificationDiagram doc={doc} focus={focus} setFocus={setFocus} />
         {userStories.length > 0 && (
           <section aria-label="ユーザーストーリー">
             <h3>ユーザーストーリー（{userStories.length}）</h3>

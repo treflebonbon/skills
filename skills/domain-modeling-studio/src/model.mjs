@@ -1111,6 +1111,103 @@ export const candidateGroups = (candidates) => ({
     ])
     .filter(([, items]) => items.length > 0),
 });
+// Derived, never stored: the verification relation diagram shared by the HTML and
+// verification.md. Layout is column per lane; every node carries its record id as itemId.
+const LANES = ["story", "rule", "work", "unclassified"];
+const LANE_PREFIX = {
+  candidate: "検証候補",
+  rule: "業務ルール",
+  story: "ストーリー",
+  test: "既存テスト",
+};
+export const verificationGraph = (doc) => {
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
+  const findings = testFindings(existingTests);
+  const notes = new Map();
+  for (const t of findings.isolated) {
+    notes.set(t.id, "孤立の疑い");
+  }
+  for (const d of findings.duplicates) {
+    for (const t of d.tests) {
+      notes.set(t.id, "重複の疑い");
+    }
+  }
+  const storied = new Set(userStories.flatMap((s) => s.rules));
+  const items = [
+    ...userStories.map((s) => ["story", "story", s.id, s.title]),
+    ...rules.map((r) => [
+      "rule",
+      storied.has(r.id) ? "rule" : "unclassified",
+      r.id,
+      r.statement,
+    ]),
+    ...existingTests.map((t) => ["test", "work", t.id, t.title]),
+    ...verificationCandidates.map((c) => [
+      "candidate",
+      c.decision === "DECLINE" || !c.rule ? "unclassified" : "work",
+      c.id,
+      c.title,
+    ]),
+  ];
+  const rows = new Map(LANES.map((lane) => [lane, 0]));
+  const nodes = items.map(([kind, lane, itemId, title]) => {
+    const row = rows.get(lane);
+    rows.set(lane, row + 1);
+    const note = notes.get(itemId);
+    return {
+      id: `${kind}:${itemId}`,
+      itemId,
+      kind,
+      label: `${LANE_PREFIX[kind]}: ${title}${note ? `（${note}）` : ""}`,
+      lane,
+      note,
+      title,
+      x: LANES.indexOf(lane) * 320,
+      y: row * 110,
+    };
+  });
+  const edge = (source, target) => ({
+    id: `${source}->${target}`,
+    source,
+    target,
+  });
+  return {
+    edges: [
+      ...userStories.flatMap((s) =>
+        s.rules.map((r) => edge(`story:${s.id}`, `rule:${r}`))
+      ),
+      ...existingTests.flatMap((t) =>
+        t.rules.map((r) => edge(`rule:${r}`, `test:${t.id}`))
+      ),
+      ...verificationCandidates.flatMap((c) => [
+        ...(c.rule ? [edge(`rule:${c.rule}`, `candidate:${c.id}`)] : []),
+        ...(c.tests ?? []).map((t) =>
+          edge(`candidate:${c.id}`, `test:${t}`)
+        ),
+      ]),
+    ],
+    nodes,
+  };
+};
+const verificationMermaid = (graph) => {
+  const ids = new Map(graph.nodes.map((n, i) => [n.id, `V${i}`]));
+  const line = (n) => `${ids.get(n.id)}["${mermaidText(n.label)}"]`;
+  const inLane = (lane) => graph.nodes.filter((n) => n.lane === lane);
+  const unclassified = inLane("unclassified");
+  return [
+    "flowchart LR",
+    ...graph.nodes.filter((n) => n.lane !== "unclassified").map((n) => `  ${line(n)}`),
+    ...(unclassified.length
+      ? [
+          '  subgraph U["未分類"]',
+          ...unclassified.map((n) => `    ${line(n)}`),
+          "  end",
+        ]
+      : []),
+    ...graph.edges.map((e) => `  ${ids.get(e.source)} --> ${ids.get(e.target)}`),
+  ].join("\n");
+};
 const TIA_NOTE =
   "TIA（変更時に先に実行するテストの選択）の選外は、統合・削除の理由になりません。";
 const verificationMarkdown = (doc) => {
@@ -1179,11 +1276,15 @@ const verificationMarkdown = (doc) => {
   };
   const unassigned = verificationCandidates.filter((c) => !c.rule);
   const findings = testFindings(existingTests);
+  const diagram = verificationGraph(doc);
   return [
     "# 検証方針",
     "根拠と検証結果は別の区分です。根拠はコードで確認・業務上の合意・AIの推測・未検証の改善案を、検証結果はテストや形式モデルを実際にどう扱ったかを示します。テストを読んだことは、実行や合格を意味しません。" + EXAMPLES_AND_PROPERTIES_NOTE,
     ...(verificationCandidates.some((c) => ["MERGE", "DELETE"].includes(c.decision))
       ? [TIA_NOTE]
+      : []),
+    ...(diagram.nodes.length
+      ? ["\n## 検証の関係図", "```mermaid", verificationMermaid(diagram), "```"]
       : []),
     ...userStories.map(storySection),
     ...(rules.length ? [] : ["\n業務ルールは未登録です。"]),
