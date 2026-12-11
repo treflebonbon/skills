@@ -195,9 +195,8 @@
         "carry-forward": {
           "success": true,
           "accuracy": "5/5",
-          "tool_uses": null,
-          "duration_ms": null,
-          "note": "completion usage not received before this record was written"
+          "tool_uses": 6,
+          "duration_ms": 40503
         },
         "figure-injection": {
           "success": true,
