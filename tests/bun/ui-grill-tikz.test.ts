@@ -55,9 +55,11 @@ test("converts_tikz_to_a_checked_svg_with_lualatex_isolation", () => {
   expect(result.code, result.err).toBe(0);
   expect(readFileSync(t.output, "utf8").trim()).toBe(GOOD_SVG);
   const seen = readFileSync(t.record, "utf8");
-  for (const flag of ["--no-shell-escape", "--safer", "-halt-on-error", "-interaction=nonstopmode"])
+  for (const flag of ["--no-shell-escape", "-halt-on-error", "-interaction=nonstopmode"])
     expect(seen).toContain(`arg:${flag}\n`);
-  expect(seen).toContain("openin=p\n");
+  // --safer makes luaotfload abort, so no font loads at all; openin_any=p breaks luaotfload too.
+  expect(seen).not.toContain("arg:--safer\n");
+  expect(seen).toContain("openin=r\n");
   expect(seen).toContain("openout=p\n");
   // Compiles in a dedicated directory, not next to the input.
   expect(seen).not.toContain(`cwd=${t.dir}\n`);
@@ -114,6 +116,9 @@ test("file_and_lua_primitives_in_the_source_are_rejected_before_lualatex_runs", 
     "\\input{/etc/passwd}",
     "\\openin1=secret",
     "\\immediate\\write18{id}",
+    "\\csname direct\\string lua\\endcsname{x}",
+    "\\luafunction1",
+    "\\luaescapestring{x}",
   ]) {
     const t = setup();
     t.tex(`\\begin{tikzpicture}${primitive}\\end{tikzpicture}`);
@@ -139,3 +144,27 @@ test("wrong_arguments_exit_1", () => {
   expect(p.exitCode).toBe(1);
   expect(p.stderr.toString()).toContain("usage");
 });
+
+// Real lualatex and pdftocairo: skipped where TeX is not installed (the stubs above cover the contract).
+const real = Bun.which("lualatex") && Bun.which("pdftocairo");
+test.skipIf(!real)(
+  "real_conversion_of_a_japanese_figure_passes_the_svg_check",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "ui-grill-tikz-real-"));
+    const input = join(dir, "figure.tex");
+    const output = join(dir, "figure.svg");
+    writeFileSync(
+      input,
+      "\\begin{tikzpicture}[every node/.style={draw, minimum width=24mm, minimum height=9mm}]" +
+        "\\node (a) {申請者};\\node[right=14mm of a] (b) {承認者};\\draw[-{Stealth}] (a) -- (b);" +
+        "\\end{tikzpicture}",
+    );
+    const p = Bun.spawnSync([process.execPath, script, input, output], {
+      env: { PATH: process.env.PATH!, HOME: process.env.HOME! },
+      stderr: "pipe",
+    });
+    expect(p.exitCode, p.stderr.toString()).toBe(0);
+    expect(readFileSync(output, "utf8")).toContain("<svg");
+  },
+  60_000,
+);
