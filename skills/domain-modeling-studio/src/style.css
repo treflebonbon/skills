@@ -463,3 +463,29 @@ footer {
 .evidence-fold > summary {
   font-size: 12px;
 }
+
+.relation-diagram {
+  height: 420px;
+}
+.relation-diagram .react-flow {
+  border: 1px solid #d2dddd;
+}
+.relation-node {
+  width: 260px;
+}
+.relation-node button {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.relation-node button.active {
+  outline: 3px solid #1f6f78;
+}
+.relation-node.flagged button {
+  border: 2px dashed #8a4b00;
+}
+.relation-node .lane-heading {
+  display: block;
+  padding: 0 0 0.25rem;
+}

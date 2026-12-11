@@ -134,6 +134,28 @@ try {
   );
   const recovered = page.locator('[data-rule="rule-backorder"]');
   assert.equal(await recovered.getAttribute("open"), "");
+  // Relation diagram: elements are linked and selectable from the keyboard.
+  const diagram = page.getByLabel("検証の関係図", { exact: true });
+  await diagram.locator(".react-flow__edge").first().waitFor({ state: "attached" });
+  assert.ok((await diagram.locator(".react-flow__edge").count()) > 0);
+  const nodeButtons = diagram.locator(".relation-node button");
+  assert.ok((await nodeButtons.count()) >= 3);
+  assert.ok(
+    (await diagram.innerText()).includes("未分類") ||
+      (await diagram.innerText()).includes("業務ルール")
+  );
+  await nodeButtons.nth(1).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await diagram.locator(".relation-node button.active").count(), 1);
+  // Return the focus to the rule under review for the checks below.
+  await diagram
+    .locator(".relation-node button", {
+      hasText: "業務ルール: 在庫切れの注文は代替入荷で確定する",
+    })
+    .first()
+    .focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await recovered.getAttribute("open"), "");
   // Verification tab: rule evidence is folded; origin is a text badge.
   const ruleFold = recovered.locator(":scope > details.evidence-fold").first();
   assert.equal(await ruleFold.getAttribute("open"), null);
