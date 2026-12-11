@@ -341,6 +341,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
   const { existingTests, rules, userStories, verificationCandidates } =
     verificationOf(doc);
   const testById = new Map(existingTests.map((t) => [t.id, t]));
+  const isolatedTests = existingTests.filter((t) => t.rules.length === 0);
   const candidate = (c) => (
     <Record
       key={c.id}
@@ -487,6 +488,28 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
             </details>
           );
         })}
+        {isolatedTests.length > 0 && (
+          <details open={isolatedTests.some((t) => t.id === focus)}>
+            <summary>孤立の疑いのある既存テスト（{isolatedTests.length}）</summary>
+            <p className="muted">
+              どの業務ルールも守っていない既存テストです。孤立の疑いだけでは、統合や削除の根拠になりません。
+            </p>
+            {isolatedTests.map((t) => (
+              <Record
+                key={t.id}
+                heading={`既存テスト: ${t.title}`}
+                lines={[
+                  ...methodLines(t),
+                  `検証の境界: ${boundaryText(t.boundary)}`,
+                  ...resultLines(t.result),
+                ]}
+                evidence={t.evidence}
+                label="この既存テストに指摘"
+                onComment={() => setFocus(t.id)}
+              />
+            ))}
+          </details>
+        )}
         {unassigned.length > 0 && (
           <details open>
             <summary>業務ルールが未定の検証候補（{unassigned.length}）</summary>

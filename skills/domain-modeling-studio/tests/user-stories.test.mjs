@@ -263,6 +263,18 @@ test("verification.mdは孤立した既存テストを注記し、孤立はMERGE
   );
 });
 
+test("孤立した既存テストも、境界・手法・根拠を含む完全な記録で出す", () => {
+  const md = notes((d) =>
+    d.existingTests.push(
+      existingTest({ id: "orphan", method: "MBT", rules: [], title: "孤立したテスト" })
+    )
+  );
+  const record = md.slice(md.indexOf("### 既存テスト: 孤立したテスト"));
+  assert.match(record, /ID: orphan/u);
+  assert.match(record, /検証の境界: /u);
+  assert.match(record, /手法/u);
+});
+
 test("重複の疑いは同ルール・同境界・同手法の既存テストにだけ付く", () => {
   const withSecond = (second, first = {}) =>
     notes((d) => {

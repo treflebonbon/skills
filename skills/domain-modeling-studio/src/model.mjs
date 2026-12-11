@@ -1361,9 +1361,10 @@ const verificationMarkdown = (doc) => {
       ? [
           "\n## 孤立と重複の疑い",
           "導出した注記です。孤立や重複の疑いだけでは、統合や削除の根拠になりません。",
-          ...findings.isolated.map(
-            (t) => `- 孤立した既存テスト: ${md(t.title)}（${md(t.id)}）`
-          ),
+          ...findings.isolated.flatMap((t) => [
+            `- 孤立した既存テスト: ${md(t.title)}（${md(t.id)}）`,
+            testSection(t),
+          ]),
           ...findings.duplicates.map(
             (d) =>
               `- 重複の疑い: ${d.tests.map((t) => `${md(t.title)}（${md(t.id)}）`).join("、")}（業務ルール: ${md(d.rule)} / ${BOUNDARIES[d.boundary]} / ${METHODS[d.method]}）`
