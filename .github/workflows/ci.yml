@@ -207,6 +207,25 @@ jobs:
         timeout-minutes: 5
         run: npm --prefix skills/domain-modeling-studio run test:browser
 
+  # TEMPORARY diagnostic for #189 (do not merge): the browser workflow 20 times in parallel.
+  studio-browser-x20:
+    name: "診断 #189: domain-modeling-studio browser 検査 (${{ matrix.run }}/20)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: browser workflow (run ${{ matrix.run }})
+        timeout-minutes: 5
+        run: npm --prefix skills/domain-modeling-studio run test:browser
+
   ui-grill-with-docs:
     name: ui-grill-with-docs の質問シート browser 検査
     runs-on: ubuntu-latest
