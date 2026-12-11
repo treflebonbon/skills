@@ -84,6 +84,26 @@ const VERIFICATION_ENTITIES = {
 // schemaVersion 2 documents carry no verification records; read them as empty.
 export const verificationOf = (doc) =>
   Object.fromEntries(VERIFICATION_KEYS.map((key) => [key, doc[key] ?? []]));
+// Derived, never stored: tests keeping no rule (orphans), and tests sharing a rule,
+// a boundary kind and a decided method (suspected duplicates). Shared by the HTML and Markdown.
+export const testFindings = (existingTests) => {
+  const groups = new Map();
+  for (const t of existingTests) {
+    for (const rule of t.method ? t.rules : []) {
+      const key = JSON.stringify([rule, t.boundary.kind, t.method]);
+      groups.set(key, [...(groups.get(key) ?? []), t]);
+    }
+  }
+  return {
+    duplicates: [...groups]
+      .filter(([, tests]) => tests.length > 1)
+      .map(([key, tests]) => {
+        const [rule, boundary, method] = JSON.parse(key);
+        return { boundary, method, rule, tests };
+      }),
+    isolated: existingTests.filter((t) => t.rules.length === 0),
+  };
+};
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v) => typeof v === "string";
 // Object.hasOwn stringifies its key, so ["PROPERTY"] would otherwise pass.
@@ -1158,6 +1178,7 @@ const verificationMarkdown = (doc) => {
     ];
   };
   const unassigned = verificationCandidates.filter((c) => !c.rule);
+  const findings = testFindings(existingTests);
   return [
     "# 検証方針",
     "根拠と検証結果は別の区分です。根拠はコードで確認・業務上の合意・AIの推測・未検証の改善案を、検証結果はテストや形式モデルを実際にどう扱ったかを示します。テストを読んだことは、実行や合格を意味しません。" + EXAMPLES_AND_PROPERTIES_NOTE,
@@ -1182,6 +1203,19 @@ const verificationMarkdown = (doc) => {
     ]),
     ...(unassigned.length
       ? ["\n## 業務ルールが未定の検証候補", ...candidateBlock(unassigned)]
+      : []),
+    ...(findings.isolated.length || findings.duplicates.length
+      ? [
+          "\n## 孤立と重複の疑い",
+          "導出した注記です。孤立や重複の疑いだけでは、統合や削除の根拠になりません。",
+          ...findings.isolated.map(
+            (t) => `- 孤立した既存テスト: ${md(t.title)}（${md(t.id)}）`
+          ),
+          ...findings.duplicates.map(
+            (d) =>
+              `- 重複の疑い: ${d.tests.map((t) => `${md(t.title)}（${md(t.id)}）`).join("、")}（業務ルール: ${md(d.rule)} / ${BOUNDARIES[d.boundary]} / ${METHODS[d.method]}）`
+          ),
+        ]
       : []),
     "\n## 未確認事項",
     ...verificationCandidates
