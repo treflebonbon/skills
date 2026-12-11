@@ -177,6 +177,15 @@ try {
     .first()
     .focus();
   await page.keyboard.press("Enter");
+  // The panel opens after React re-renders; wait for it instead of racing it.
+  await recovered.evaluate(
+    (el) =>
+      new Promise((resolve) => {
+        const done = () => el.hasAttribute("open") && resolve();
+        new MutationObserver(done).observe(el, { attributes: true });
+        done();
+      })
+  );
   assert.equal(await recovered.getAttribute("open"), "");
   // Verification tab: rule evidence is folded; origin is a text badge.
   const ruleFold = recovered.locator(":scope > details.evidence-fold").first();
