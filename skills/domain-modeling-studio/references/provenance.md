@@ -1,6 +1,6 @@
 # Provenance: `origin` and evidence
 
-One rule governs every node and edge: `origin: code` only when a source line you read executes or declares what the record says, and that line is its evidence. Anything you deduce, merge or synthesize is `inference` with no evidence. `agreement` is a human business decision; `proposal` is an unverified change. Moving a node never changes its provenance. A record that needs no evidence (`inference`) may have an empty `evidence` array.
+One rule governs every node and edge: `origin: code` only when a source line you read executes or declares what the record says, and that line is its evidence. Anything you deduce, merge or synthesize is `inference` with no evidence. `agreement` is a human business decision; `proposal` is an unverified change. Moving a node never changes its provenance. A record that needs no evidence (`inference`) may have an empty `evidence` array. When several rows match one record, the row that lets an executed `return`, `Err(...)` or operator line be its evidence wins, making it `code` with that line; when none does, it is `inference`.
 
 | Record | `origin` | Evidence |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ One rule governs every node and edge: `origin: code` only when a source line you
 | Business event or outcome the code never emits or records (a type declaration, a returned literal or a returned variable alone does not count; a returned variable is a returned value, not an emitted event) | `inference`; kind `PROCESS`, not `EVENT` | None. Reserve `EVENT` for an event the code emits or records |
 | Business-flow edge | `code` only if a source line dispatches it and both endpoints are `code`; otherwise `inference` | The dispatching line, or none |
 | Scanner node or edge (architecture) | `inference` | The scanner's lines. A human confirming it against source upgrades it to `code` |
-| Executed operator node: `STAGE`, `FAILURE_HANDLER`, `RECOVERY` | `code` | The operator's line |
+| Executed operator node: `STAGE`, `FAILURE_HANDLER`, `RECOVERY` (including the Ok side of a caller's `.expect`/`unwrap`) | `code` | The operator's line |
 | `BYPASS` that is an executed non-recovering arm (`other => Err(other)`), reachable or not | `code` | The arm's line. Note unreachability in `unresolved`, add no scenario, hold any candidate |
 | `BYPASS` with no dispatching line (an unmatched `catchTag`) | `inference` | None |
 | `OUTSIDE_TYPED_ERROR` (`panic`, `expect`, `throw`, or a `catch` in code with no typed-error channel) | `code` | The line that panics or throws; for a `catch`, the `catch` line and the lines of its block, with a swallowed failure said in the label. The node is a path end unless execution continues after it (a swallowed `catch` followed by `notify()`): then draw an edge from it to the next statement, `code` with that statement's line |
