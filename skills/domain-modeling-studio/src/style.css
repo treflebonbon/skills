@@ -452,3 +452,14 @@ footer {
     flex-wrap: wrap;
   }
 }
+.origin-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.evidence-fold > summary {
+  font-size: 12px;
+}
