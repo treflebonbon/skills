@@ -21,7 +21,7 @@ One rule governs every node and edge: `origin: code` only when a source line you
 | Edge into or out of an `inference` node, or one that follows only from combinator semantics (success skipping a `RECOVERY` node) | `inference` | None |
 | `TERMINATION` after a `RECOVERY` or `FAILURE_HANDLER`, or after a call stage that stands in for a callee's success return | `inference` | None |
 | Edge crossing a function boundary into the caller's handler (a `TERMINATION` or `BYPASS` into `.expect`) | `inference` | None, unless one line is named as the dispatcher. A `TERMINATION` may have such an outgoing edge; a `BYPASS` goes to the handler directly, with no `TERMINATION` before it |
-| Edge out of a node that joins several `Ok` outcomes (a trunk) | `inference` | None. The joining lines sit on the incoming `code` edges |
+| Edge out of a node that joins several `Ok` outcomes (a trunk) | `inference` | None. The incoming edges are `inference` too, because the join node is |
 | `?` early-return edge | `inference` | None. Put the `?` line in the edge's label text, never in an evidence array |
 | Boundary of a function-level verification candidate or test (`FUNCTION`) | `code` once its source is read; `inference` for a test that observes nothing | The source read |
 
