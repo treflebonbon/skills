@@ -22,7 +22,7 @@ import {
   RS_PATH,
 } from "./fixtures/checkout-flow.mjs";
 
-test("モデルを受け取り、壊れた接続・重複ID・根拠のない確認済み事実を拒否する", () => {
+test("モデルを受け取り、壊れた接続・重複ID・根拠のない事実を拒否する", () => {
   assert.equal(validateDocument(example()).title, "架空の依頼業務");
   const broken = example();
   broken.models.proposed.edges[0].target = "missing";
