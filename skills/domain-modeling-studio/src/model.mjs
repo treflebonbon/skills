@@ -66,11 +66,19 @@ export const METHODS = {
 };
 const views = ["current", "proposed"];
 const VIEW_LABELS = { current: "現状", proposed: "改善案" };
-const VERIFICATION_KEYS = ["rules", "existingTests", "verificationCandidates"];
+const VERIFICATION_KEYS = [
+  "rules",
+  "existingTests",
+  "verificationCandidates",
+  "userStories",
+];
+// schemaVersion 5 requires userStories; older documents omit it.
+const V5_ARRAYS = ["rules", "existingTests", "verificationCandidates"];
 // Retired verification records use these entity names under view "verification".
 const VERIFICATION_ENTITIES = {
   existingTests: "existingTest",
   rules: "rule",
+  userStories: "userStory",
   verificationCandidates: "verificationCandidate",
 };
 // schemaVersion 2 documents carry no verification records; read them as empty.
@@ -344,7 +352,7 @@ const validateResult = (result) => {
     "探索した範囲は実際の実行結果にだけ記録できます"
   );
 };
-const validateExistingTest = (item, rules) => {
+const validateExistingTest = (item, rules, version) => {
   need(
     object(item) && nonempty(item.title) && Array.isArray(item.evidence),
     "既存テストの形式が不正です"
@@ -353,9 +361,9 @@ const validateExistingTest = (item, rules) => {
   need(item.evidence.length > 0, "既存テストの形式が不正です（読んだ位置の根拠が必要です）");
   need(
     Array.isArray(item.rules) &&
-      item.rules.length > 0 &&
+      (version >= 5 || item.rules.length > 0) &&
       item.rules.every((ruleId) => rules.has(ruleId)),
-    "既存テストが守る業務ルールが見つかりません"
+    "既存テストが守る業務ルールが見つかりません（業務ルールのない既存テストにはschemaVersion: 5が必要です）"
   );
   need(
     item.rules.every((ruleId) => rules.get(ruleId).model === "current"),
@@ -459,7 +467,14 @@ const validatePlan = (item) => {
     "ミューテーションテストの候補には検出を確かめる既存テストが必要です"
   );
 };
-const validateCandidate = (item, rules, tests) => {
+// Only a v5 DELETE of tests that keep no rule may omit the rule.
+const isolatedDelete = (item, tests, version) =>
+  version >= 5 &&
+  item.decision === "DELETE" &&
+  item.rule === undefined &&
+  (item.tests ?? []).length > 0 &&
+  item.tests.every((testId) => tests.get(testId)?.rules.length === 0);
+const validateCandidate = (item, rules, tests, version) => {
   need(
     object(item) &&
       nonempty(item.title) &&
@@ -479,7 +494,7 @@ const validateCandidate = (item, rules, tests) => {
   need(
     unjustified(item) ||
       (nonempty(item.error) &&
-        item.rule !== undefined &&
+        (item.rule !== undefined || isolatedDelete(item, tests, version)) &&
         item.boundary !== undefined &&
         nonempty(item.reason)),
     "保留以外の検証候補には検出したい誤り・守る業務ルール・検証の境界・理由が必要です"
@@ -510,6 +525,28 @@ const validateCandidate = (item, rules, tests) => {
     "対象の既存テストが守る業務ルールと一致しません"
   );
 };
+const validateStory = (story, rules) => {
+  need(
+    object(story) &&
+      nonempty(story.title) &&
+      nonempty(story.actor) &&
+      nonempty(story.want) &&
+      nonempty(story.benefit) &&
+      views.includes(story.model),
+    "ユーザーストーリーの形式が不正です"
+  );
+  provenance(story);
+  need(
+    Array.isArray(story.rules) &&
+      story.rules.length > 0 &&
+      story.rules.every((ruleId) => rules.has(ruleId)),
+    "ユーザーストーリーの業務ルールが見つかりません"
+  );
+  need(
+    story.rules.every((ruleId) => rules.get(ruleId).model === story.model),
+    "ユーザーストーリーは同じmodelの業務ルールだけを指せます"
+  );
+};
 const validateScenarioRules = (scenario, rules) => {
   const refs = scenario.rules ?? [];
   need(
@@ -530,10 +567,13 @@ const validateVerification = (doc) => {
     );
     return;
   }
-  for (const key of VERIFICATION_KEYS) {
+  const version = doc.schemaVersion;
+  for (const key of version >= 5 ? VERIFICATION_KEYS : V5_ARRAYS) {
     need(Array.isArray(doc[key]), `${key}は配列で指定してください`);
   }
-  const ids = VERIFICATION_KEYS.flatMap((key) => doc[key]).map((i) => i?.id);
+  const ids = VERIFICATION_KEYS.flatMap((key) => doc[key] ?? []).map(
+    (i) => i?.id
+  );
   need(
     ids.every(id) && new Set(ids).size === ids.length,
     "業務ルール・既存テスト・検証候補のIDが不正または重複しています"
@@ -543,14 +583,17 @@ const validateVerification = (doc) => {
   }
   const rules = new Map(doc.rules.map((rule) => [rule.id, rule]));
   for (const item of doc.existingTests) {
-    validateExistingTest(item, rules);
+    validateExistingTest(item, rules, version);
   }
   const tests = new Map(doc.existingTests.map((item) => [item.id, item]));
   for (const item of doc.verificationCandidates) {
-    validateCandidate(item, rules, tests);
+    validateCandidate(item, rules, tests, version);
   }
   for (const item of doc.scenarios) {
     validateScenarioRules(item, rules);
+  }
+  for (const item of doc.userStories ?? []) {
+    validateStory(item, rules);
   }
 };
 
@@ -613,13 +656,20 @@ const hasV4Fields = (doc) =>
       t?.result?.counterexample !== undefined ||
       t?.result?.scope !== undefined
   );
+// Fields added in schemaVersion 5. Rule-less tests and deletes fail their own checks below.
+const hasV5Fields = (doc) =>
+  doc.userStories !== undefined;
 export const validateDocument = (doc) => {
   need(
-    object(doc) && [2, 3, 4].includes(doc.schemaVersion),
-    "未対応のモデル形式です（schemaVersion: 2・3・4のいずれかが必要）"
+    object(doc) && [2, 3, 4, 5].includes(doc.schemaVersion),
+    "未対応のモデル形式です（schemaVersion: 2・3・4・5のいずれかが必要）"
   );
   need(
-    doc.schemaVersion === 4 || !hasV4Fields(doc),
+    doc.schemaVersion >= 5 || !hasV5Fields(doc),
+    "ユーザーストーリーにはschemaVersion: 5が必要です"
+  );
+  need(
+    doc.schemaVersion >= 4 || !hasV4Fields(doc),
     "代表例の業務ルール・検証手法・性質・計画・seed・反例・探索した範囲にはschemaVersion: 4が必要です"
   );
   need(id(doc.sessionId) && id(doc.revision), "sessionId・revisionが不正です");
@@ -758,6 +808,19 @@ const preservesItems = (incoming, previous, view, key, seed) =>
         canonical(get(item)) === canonical(get(next))
     );
   });
+// A retired verification ID may not come back as a different kind of record.
+const reusesNoRetiredId = (incoming) =>
+  incoming.retired
+    .filter((entry) => entry.view === "verification")
+    .every((entry) =>
+      VERIFICATION_KEYS.every(
+        (key) =>
+          VERIFICATION_ENTITIES[key] === entry.entity ||
+          !verificationOf(incoming)[key].some(
+            (item) => item.id === entry.item.id
+          )
+      )
+    );
 const preservesReview = (incoming, saved) => {
   const previous = saved.document;
   let seed;
@@ -767,6 +830,8 @@ const preservesReview = (incoming, saved) => {
     return false;
   }
   return (
+    incoming.schemaVersion >= previous.schemaVersion &&
+    reusesNoRetiredId(incoming) &&
     incoming.repository.name === previous.repository.name &&
     incoming.repository.revision === previous.repository.revision &&
     previous.unresolved.every(
@@ -1029,8 +1094,17 @@ export const candidateGroups = (candidates) => ({
 const TIA_NOTE =
   "TIA（変更時に先に実行するテストの選択）の選外は、統合・削除の理由になりません。";
 const verificationMarkdown = (doc) => {
-  const { existingTests, rules, verificationCandidates } = verificationOf(doc);
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
   const testById = new Map(existingTests.map((t) => [t.id, t]));
+  const storySection = (s) =>
+    [
+      `\n## ユーザーストーリー: ${md(s.title)}`,
+      `ID: ${md(s.id)} / ${VIEW_LABELS[s.model]} / ${ORIGINS[s.origin]}`,
+      `${md(s.actor)}が、${md(s.want)}。理由: ${md(s.benefit)}`,
+      `守る業務ルール: ${s.rules.map((r) => md(r)).join("、")}`,
+      refs(s.evidence),
+    ].join("\n");
   const testSection = (t) =>
     [
       `\n### 既存テスト: ${md(t.title)}`,
@@ -1090,6 +1164,7 @@ const verificationMarkdown = (doc) => {
     ...(verificationCandidates.some((c) => ["MERGE", "DELETE"].includes(c.decision))
       ? [TIA_NOTE]
       : []),
+    ...userStories.map(storySection),
     ...(rules.length ? [] : ["\n業務ルールは未登録です。"]),
     ...rules.flatMap((r) => [
       `\n## 業務ルール: ${md(r.statement)}`,

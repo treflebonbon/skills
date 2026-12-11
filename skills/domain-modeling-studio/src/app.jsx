@@ -235,7 +235,8 @@ const candidateLines = (c, testById) => [
 ];
 // Read-only: corrections arrive as comments and the agent regenerates records.
 const VerificationPanel = ({ doc, focus, setFocus, children }) => {
-  const { existingTests, rules, verificationCandidates } = verificationOf(doc);
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
   const testById = new Map(existingTests.map((t) => [t.id, t]));
   const candidate = (c) => (
     <Record
@@ -299,6 +300,27 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
           根拠（コードで確認・合意・推測・改善案）と検証結果（読んだのみ・未実行・実行結果・形式モデルの結果）は別の区分です。テストを読んだことは実行や合格を意味しません。
           {EXAMPLES_AND_PROPERTIES_NOTE}
         </p>
+        {userStories.length > 0 && (
+          <section aria-label="ユーザーストーリー">
+            <h3>ユーザーストーリー（{userStories.length}）</h3>
+            {userStories.map((story) => (
+              <Record
+                key={story.id}
+                heading={`ユーザーストーリー: ${story.title}`}
+                lines={[
+                  `${story.actor}が、${story.want}。理由: ${story.benefit}`,
+                  `${names[story.model]} · ${ORIGINS[story.origin]}`,
+                  `守る業務ルール: ${story.rules
+                    .map((id) => rules.find((r) => r.id === id)?.statement ?? id)
+                    .join("、")}`,
+                ]}
+                evidence={story.evidence}
+                label="このユーザーストーリーに指摘"
+                onComment={() => setFocus(story.id)}
+              />
+            ))}
+          </section>
+        )}
         {rules.length === 0 && (
           <p className="muted">業務ルールは未登録です。</p>
         )}
