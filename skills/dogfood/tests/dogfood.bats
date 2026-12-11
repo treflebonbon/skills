@@ -173,6 +173,34 @@ EOF
   grep -Fq 'A cycle run with `--explore` never counts either' "$skill"
 }
 
+@test "explore path states its precondition, evidence destination, and rejection rules" {
+  local skill="$PROJECT_ROOT/skills/dogfood/SKILL.md"
+  local exploration="$PROJECT_ROOT/skills/dogfood/references/exploration.md"
+
+  grep -Fq 'only if the runner exited 0' "$skill"
+  grep -Fq 'Report every conflicting option pair in one rejection' "$skill"
+  grep -Fq 'its findings still count as positive findings' "$skill"
+  grep -Fq '`explore/`' "$exploration"
+  grep -Fq 'Collected evidence' "$exploration"
+  grep -Fq -- '--explore' <(sed -n '1,5p' "$skill" | grep '^description:')
+}
+
+@test "explore partial-evidence rule lives in SKILL.md itself" {
+  local skill="$PROJECT_ROOT/skills/dogfood/SKILL.md"
+
+  grep -Fq 'the worst of the runner and exploration status wins' "$skill"
+  grep -Fq 'lacks a required capability' "$skill"
+  grep -Fq 'read [report-parsing.md](references/report-parsing.md) before appending' "$skill"
+}
+
+@test "exploration.md does not turn a missing capability into a browser fallback" {
+  local exploration="$PROJECT_ROOT/skills/dogfood/references/exploration.md"
+
+  grep -Fq 'keep using it and record the gap' "$exploration"
+  grep -Fq 'complete > partial > unavailable' "$exploration"
+  grep -Fq 'Do not create an empty `explore/console.log`' "$exploration"
+}
+
 @test "resume normalizes priority aliases and external evidence roots" {
   local mapping="$PROJECT_ROOT/skills/dogfood/references/severity-label-mapping.md"
   local parsing="$PROJECT_ROOT/skills/dogfood/references/report-parsing.md"
