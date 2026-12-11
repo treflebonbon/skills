@@ -8,4 +8,4 @@ TypeScript の構文から証拠を抽出する経路だけで Bun 1.4.4 以上�
 
 Bun が使えない場合は、起動できなかった理由を記録し、ソースコードを読んで調査を続けます。`ast-grep` が使えない場合や抽出に失敗した場合は、helper が出力する `unavailable` または `failed` とその理由を使います。不足した証拠のために挙動を確定できない場合は、未解決事項を追記します。
 
-browser 上で対話的にレビューする場合だけ、別途導入した `playwright-cli` skill と CLI が必要です。使えない場合もオフライン HTML を生成し、その link を提示すればモデル作成を続けられます。モデル JSON、抽出証拠、review HTML、生成物は、導入済み skill の外にある session 所有の task scratch に置きます。generator は自身の script の位置を基準に template を読み込みます。
+browser 上で対話的にレビューする場合は、`ui-grill-with-docs` の手順に従い、runtime が提供する内部 browser（確認済みの例は Orca の browser CLI）を先に使い、使えなければ別途導入した `playwright-cli` skill と CLI を使います。どちらも使えない場合もオフライン HTML を生成し、その link を提示すればモデル作成を続けられます。モデル JSON、抽出証拠、review HTML、生成物は、導入済み skill の外にある session 所有の task scratch に置きます。generator は自身の script の位置を基準に template を読み込みます。

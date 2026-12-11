@@ -205,3 +205,19 @@ jobs:
         run: npm --prefix skills/domain-modeling-studio test
       - name: browser workflow
         run: npm --prefix skills/domain-modeling-studio run test:browser
+
+  ui-grill-with-docs:
+    name: ui-grill-with-docs の質問シート browser 検査
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - name: browser workflow
+        run: npm --prefix skills/ui-grill-with-docs run test:browser
