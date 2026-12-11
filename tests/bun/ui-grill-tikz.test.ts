@@ -147,20 +147,24 @@ test("wrong_arguments_exit_1", () => {
 
 // Real lualatex and pdftocairo: skipped where TeX is not installed (the stubs above cover the contract).
 const real = Bun.which("lualatex") && Bun.which("pdftocairo");
-test.skipIf(!real)("real_conversion_of_a_japanese_figure_passes_the_svg_check", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ui-grill-tikz-real-"));
-  const input = join(dir, "figure.tex");
-  const output = join(dir, "figure.svg");
-  writeFileSync(
-    input,
-    "\\begin{tikzpicture}[every node/.style={draw, minimum width=24mm, minimum height=9mm}]" +
-      "\\node (a) {申請者};\\node[right=14mm of a] (b) {承認者};\\draw[-{Stealth}] (a) -- (b);" +
-      "\\end{tikzpicture}",
-  );
-  const p = Bun.spawnSync([process.execPath, script, input, output], {
-    env: { PATH: process.env.PATH!, HOME: process.env.HOME! },
-    stderr: "pipe",
-  });
-  expect(p.exitCode, p.stderr.toString()).toBe(0);
-  expect(readFileSync(output, "utf8")).toContain("<svg");
-});
+test.skipIf(!real)(
+  "real_conversion_of_a_japanese_figure_passes_the_svg_check",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "ui-grill-tikz-real-"));
+    const input = join(dir, "figure.tex");
+    const output = join(dir, "figure.svg");
+    writeFileSync(
+      input,
+      "\\begin{tikzpicture}[every node/.style={draw, minimum width=24mm, minimum height=9mm}]" +
+        "\\node (a) {申請者};\\node[right=14mm of a] (b) {承認者};\\draw[-{Stealth}] (a) -- (b);" +
+        "\\end{tikzpicture}",
+    );
+    const p = Bun.spawnSync([process.execPath, script, input, output], {
+      env: { PATH: process.env.PATH!, HOME: process.env.HOME! },
+      stderr: "pipe",
+    });
+    expect(p.exitCode, p.stderr.toString()).toBe(0);
+    expect(readFileSync(output, "utf8")).toContain("<svg");
+  },
+  60_000,
+);

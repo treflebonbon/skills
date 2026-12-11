@@ -51,7 +51,9 @@ function main(args: string[]): number {
     const env = {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? work,
-      // "p" (paranoid) makes luaotfload fail to load fonts; "r" still blocks dotfiles and parent paths.
+      // texmf.cnf: "r" only disallows opening dot files; "p" would also restrict parent directories and
+      // absolute paths, but it makes luaotfload fail to load fonts. Neither limits Lua's io.open, so
+      // this is not an isolation guarantee: the FORBIDDEN check above is.
       openin_any: "r",
       openout_any: "p",
       shell_escape: "f",
