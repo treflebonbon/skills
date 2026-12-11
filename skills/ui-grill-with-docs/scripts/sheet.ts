@@ -98,7 +98,7 @@ export function validateSvg(svg: string): void {
   if (roots !== 1) rejectSvg("the root element must be <svg>");
 }
 
-const ID = /^[A-Za-z][\w-]*$/;
+const ID = /^\w[\w.:-]*$/;
 const blank = (value: unknown) => typeof value !== "string" || value.trim() === "";
 const MOCKUP_FORBIDDEN =
   /<\s*\/?\s*(script|iframe|object|embed|link|meta|style|template)\b|\son\w+\s*=|javascript:|https?:\/\/|\/\/[\w.-]+\.\w/i;

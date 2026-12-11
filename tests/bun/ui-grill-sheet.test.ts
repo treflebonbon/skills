@@ -82,22 +82,32 @@ test("angle_brackets_in_user_text_cannot_close_the_data_script", () => {
   expect(roundData(result.html).questions[0].prompt).toBe("</script><b>x");
 });
 
+const noContext = "question layout: context must be a non-empty list";
+const noConsequence = "question layout: choice a needs a consequence";
 const rejected: [string, unknown, string][] = [
-  ["missing context", question({ context: undefined }), "layout"],
-  ["empty context list", question({ context: [] }), "context"],
-  ["blank context paragraph", question({ context: ["  "] }), "context"],
+  ["missing context", question({ context: undefined }), noContext],
+  ["empty context list", question({ context: [] }), noContext],
+  ["blank context paragraph", question({ context: ["  "] }), noContext],
   [
     "blank consequence",
     question({ choices: [{ id: "a", label: "A", consequence: "  " }] }),
-    "consequence",
+    noConsequence,
   ],
-  ["missing consequence", question({ choices: [{ id: "a", label: "A" }] }), "consequence"],
-  ["single without choices", question({ choices: [] }), "choices"],
-  ["text with choices", question({ type: "text" }), "choices"],
-  ["unknown type", question({ type: "radio" }), "type"],
-  ["blank recommendation", question({ recommendation: " " }), "recommendation"],
-  ["figure without caption", question({ figure: { svg: SVG, caption: " " } }), "caption"],
-  ["unsafe id", question({ id: 'a"b' }), "id"],
+  ["missing consequence", question({ choices: [{ id: "a", label: "A" }] }), noConsequence],
+  ["single without choices", question({ choices: [] }), "choices must not be empty"],
+  ["text with choices", question({ type: "text" }), "a text question must have no choices"],
+  ["unknown type", question({ type: "radio" }), "type must be single, multiple, or text"],
+  [
+    "blank recommendation",
+    question({ recommendation: " " }),
+    "recommendation must be a non-empty string",
+  ],
+  [
+    "figure without caption",
+    question({ figure: { svg: SVG, caption: " " } }),
+    "figure.caption must be a non-empty string",
+  ],
+  ["unsafe id", question({ id: 'a"b' }), "id must match"],
 ];
 for (const [name, q, message] of rejected)
   test(`schema_rejects_${name.replaceAll(" ", "_")}`, () => {
@@ -151,16 +161,36 @@ test("svg_check_accepts_same_document_references_and_the_word_script_in_text", (
   expect(result.code, result.err).toBe(0);
 });
 
-test("mockup_html_is_inserted_as_a_template_and_unsafe_mockups_are_rejected", () => {
+test("mockup_html_is_inserted_as_a_template", () => {
   const ok = generate(round([question({ mockup: '<div class="comparison">A</div>' })]));
   expect(ok.code, ok.err).toBe(0);
   expect(ok.html).toContain(
     '<template id="visual-layout"><div class="comparison">A</div></template>',
   );
-  for (const mockup of [
-    "<script>x</script>",
-    '<p onclick="x()">a</p>',
-    '<a href="https://example.com">a</a>',
-  ])
-    expect(generate(round([question({ mockup })])).code, mockup).toBe(1);
+});
+
+const unsafeMockups: [string, string][] = [
+  ["script element", "<script>x</script>"],
+  ["event attribute", '<p onclick="x()">a</p>'],
+  ["external url", '<a href="https://example.com">a</a>'],
+];
+for (const [name, mockup] of unsafeMockups)
+  test(`mockup_rejects_${name.replaceAll(" ", "_")}`, () => {
+    const result = generate(round([question({ mockup })]));
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("question layout: mockup must be static HTML");
+    expect(result.html).toBe("");
+  });
+
+test("mockup_accepts_the_words_script_and_onclick_as_plain_text_and_a_relative_link", () => {
+  const mockup = '<p>onclick and script are words here</p><a href="#top">top</a>';
+  const result = generate(round([question({ mockup })]));
+  expect(result.code, result.err).toBe(0);
+});
+
+test("ids_with_digits_dots_and_colons_are_accepted_so_carried_forward_ids_never_break", () => {
+  const result = generate(
+    round([question({ id: "1.a:b", choices: [{ id: "2", label: "A", consequence: "x" }] })]),
+  );
+  expect(result.code, result.err).toBe(0);
 });
