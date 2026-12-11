@@ -137,20 +137,26 @@ const load = (seed) => {
     };
   }
 };
+const OriginBadge = ({ origin }) => (
+  <span className={`origin-badge origin-${origin}`}>{ORIGINS[origin]}</span>
+);
 const Evidence = ({ evidence }) =>
   evidence.length ? (
-    <ul className="evidence">
-      {evidence.map((ref, i) => (
-        <li key={`${ref.path}-${i}`}>
-          <code>
-            {ref.path}
-            {ref.line ? `:${ref.line}` : ""}
-          </code>
-          <span>{ref.symbol}</span>
-          <small>参照版 {ref.revision}</small>
-        </li>
-      ))}
-    </ul>
+    <details className="evidence-fold">
+      <summary>根拠を見る（{evidence.length}件）</summary>
+      <ul className="evidence">
+        {evidence.map((ref, i) => (
+          <li key={`${ref.path}-${i}`}>
+            <code>
+              {ref.path}
+              {ref.line ? `:${ref.line}` : ""}
+            </code>
+            <span>{ref.symbol}</span>
+            <small>参照版 {ref.revision}</small>
+          </li>
+        ))}
+      </ul>
+    </details>
   ) : (
     <p className="muted">コードの根拠は未登録です。</p>
   );
@@ -335,7 +341,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
                 {RULE_KINDS[rule.kind]}: {rule.statement}
               </summary>
               <p className="provenance">
-                {names[rule.model]} · {ORIGINS[rule.origin]}{" "}
+                {names[rule.model]} · <OriginBadge origin={rule.origin} />{" "}
                 <small>{rule.id}</small>
               </p>
               <p>
@@ -443,7 +449,7 @@ const Inspector = ({
     {selected && (
       <div key={`${view}-${selected.id}`}>
         <p className="provenance">
-          {ORIGINS[selected.data.origin]} <small>{selected.id}</small>
+          <OriginBadge origin={selected.data.origin} /> <small>{selected.id}</small>
         </p>
         <label>
           {selection.entity === "node" ? "名称" : "条件ラベル"}
