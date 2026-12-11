@@ -1117,7 +1117,7 @@ const LANES = ["story", "rule", "work", "unclassified"];
 const LANE_PREFIX = {
   candidate: "検証候補",
   rule: "業務ルール",
-  story: "ストーリー",
+  story: "ユーザーストーリー",
   test: "既存テスト",
 };
 export const verificationGraph = (doc) => {
@@ -1200,19 +1200,18 @@ export const decisionCard = (doc, candidateId) => {
   if (!c) {
     return undefined;
   }
+  const losing = ["DELETE", "MERGE"].includes(c.decision);
   const targets = new Set(c.tests ?? []);
+  const targetRules = existingTests
+    .filter((t) => targets.has(t.id))
+    .flatMap((t) => t.rules);
   const kept = new Set(
     existingTests.filter((t) => !targets.has(t.id)).flatMap((t) => t.rules)
   );
   const lostIds = new Set(
-    ["DELETE", "MERGE"].includes(c.decision)
-      ? existingTests
-          .filter((t) => targets.has(t.id))
-          .flatMap((t) => t.rules)
-          .filter((r) => !kept.has(r))
-      : []
+    losing ? targetRules.filter((r) => !kept.has(r)) : []
   );
-  const lost = ["DELETE", "MERGE"].includes(c.decision)
+  const lost = losing
     ? {
         rules: rules.filter((r) => lostIds.has(r.id)),
         stories: userStories.filter((s) => s.rules.some((r) => lostIds.has(r))),
@@ -1221,15 +1220,18 @@ export const decisionCard = (doc, candidateId) => {
   const names = (items, label) => items.map((i) => i[label]).join("、");
   const lostText = !lost
     ? "変化なし"
-    : lost.rules.length === 0
-      ? "なし（他の既存テストが同じルールを守っています）"
-      : `業務ルール: ${names(lost.rules, "statement")}${lost.stories.length ? ` / ユーザーストーリー: ${names(lost.stories, "title")}` : ""}`;
+    : lost.rules.length > 0
+      ? `業務ルール: ${names(lost.rules, "statement")}${lost.stories.length ? ` / ユーザーストーリー: ${names(lost.stories, "title")}` : ""}`
+      : targetRules.length === 0
+        ? "なし（どのルールも守っていない既存テストです）"
+        : "なし（他の既存テストが同じルールを守っています）";
   return {
     decision: DECISIONS[c.decision],
     error: c.error || "未記入",
     limits: c.plan ? c.plan.limits : "保証範囲は未記入",
     lost,
     lostText,
+    title: c.title,
   };
 };
 export const cardLines = (card, escape = String) => [
