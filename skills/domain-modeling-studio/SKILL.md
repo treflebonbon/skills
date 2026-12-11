@@ -7,7 +7,7 @@ description: Collaboratively model an existing codebase with a human using an ed
 
 Investigate the code; let the human correct the model. Deliver an editable, offline HTML review workspace and keep verified behavior separate from proposed business rules.
 
-Read [dependencies and source](references/dependencies.md) before starting. Confirm that Node.js 20+ and the separate `domain-modeling` skill are available before collecting evidence; stop and report the missing dependency if either is absent. Keep model JSON, evidence, generated reports, and review HTML in task-owned scratch outside this installed plugin; the generator resolves its bundled template from the loaded script.
+Read [dependencies and source](references/dependencies.md) before starting. Confirm before collecting evidence that `node --version` prints 20 or later and that `domain-modeling` appears in your available-skills list; stop and report the missing dependency if either check fails. Keep model JSON, evidence, generated reports, and review HTML in task-owned scratch outside this installed plugin; the generator resolves its bundled template from the loaded script.
 
 ## Establish the evidence
 
@@ -20,6 +20,8 @@ Read [the model contract](references/model.md), then create a session-owned JSON
 Initialize `proposed` from `current`; an unchanged copy is valid when no change was requested. Incorporate requested changes there, with stable IDs, change reasons and unresolved questions. A human's desired rule is `agreement` or `proposal`, never proof of current code. Populate all five deliverables: model/evidence, glossary, Gherkin drafts, implementation candidates, and the verification policy. Gherkin must follow the actual conditions and paths investigated, including known exceptions; never pair arbitrary first nodes into a scenario. Once architecture or function-flow nodes exist in the model, revisit all five deliverables so they reflect those layers too, not only the business flow.
 
 ## Generate the architecture layer
+
+Both the architecture and the function-flow layer are optional. Omit the architecture layer when the scanner finds no neighbor beyond the seed file, and omit the function-flow layer when the request asks only for an initial business-flow model. Record each omission as one `unresolved` entry.
 
 Scope architecture nodes to only the module(s) the chosen business flow actually touches, plus their import/require dependency neighbors one hop out; never scan the whole repository (see the [scope contract](references/architecture-scope.md)). Run the neighborhood scanner — `node <skill-dir>/scripts/generate-architecture.mjs <repo-root> <revision> <seed-file...>` — passing the business-flow-touched files as seeds and the same pinned commit as `revision`; it resolves relative imports into `MODULE` nodes and everything else into `EXTERNAL` nodes, and never scans a resolved neighbor's own imports, so the result is bounded to seeds plus one hop by construction. The scanner reads whatever is currently on disk at each seed path and stamps the passed `revision` onto that evidence without checking the two actually match; before running it, confirm the working tree has no uncommitted changes to the seeds (or their resolved neighbors) that would make the scanned content diverge from the pinned revision — commit first, or disclose the divergence explicitly, rather than letting the evidence imply a revision it wasn't actually scanned from.
 
@@ -81,7 +83,7 @@ The **JSONを保存** backup preserves the current document, including a comment
 
 Confirm the agreed model and remaining unknowns. Use `domain-modeling` to integrate only agreed vocabulary into the target repository's existing `GLOSSARY.md` (or context-specific glossary); follow its ADR criteria. Create the five artifacts in a session-owned directory with the generator. Present scenarios as drafts with current/proposed and confirmed/draft status, and separate code-reading evidence from test execution results.
 
-Report the source revision, resulting files, unresolved questions, and checks actually performed, in the shape and Japanese style of [writing style and final report](references/writing-style.md); apply its five rules and four evidence terms to every sentence a human reads. Implementation candidates remain a separate implementation task. Retain the agreed records; clean up only session-owned temporary files with the user's authorization. No automatic code changes, issue creation, or deployment follow from a modeling review.
+You, the agent running this skill, write the final report in your own reply. Report the source revision, resulting files, unresolved questions, and checks actually performed, in the shape and Japanese style of [writing style and final report](references/writing-style.md); apply its five rules and four evidence terms to every sentence a human reads. Implementation candidates remain a separate implementation task. Retain the agreed records; clean up only session-owned temporary files with the user's authorization. No automatic code changes, issue creation, or deployment follow from a modeling review.
 
 ## Maintaining the editor
 
