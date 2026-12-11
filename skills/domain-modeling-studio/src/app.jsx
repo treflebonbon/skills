@@ -33,6 +33,8 @@ import {
   elementName,
   retiredLabel,
   verificationGraph,
+  decisionCard,
+  cardLines,
   verificationOf,
   validateDocument,
   signature,
@@ -318,6 +320,25 @@ const VerificationDiagram = ({ doc, focus, setFocus }) => {
     </section>
   );
 };
+// Opens from a diagram element that is a verification candidate; answers go through the comment box.
+const DecisionCard = ({ doc, focus, setFocus }) => {
+  const card = focus && decisionCard(doc, focus);
+  if (!card) {
+    return null;
+  }
+  const title = verificationOf(doc).verificationCandidates.find(
+    (c) => c.id === focus
+  ).title;
+  return (
+    <section aria-label="判断カード" className="decision-card">
+      <h3>判断カード: {title}</h3>
+      {cardLines(card).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      <button onClick={() => setFocus(null)}>カードを閉じる</button>
+    </section>
+  );
+};
 // Read-only: corrections arrive as comments and the agent regenerates records.
 const VerificationPanel = ({ doc, focus, setFocus, children }) => {
   const { existingTests, rules, userStories, verificationCandidates } =
@@ -386,6 +407,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
           {EXAMPLES_AND_PROPERTIES_NOTE}
         </p>
         <VerificationDiagram doc={doc} focus={focus} setFocus={setFocus} />
+        <DecisionCard doc={doc} focus={focus} setFocus={setFocus} />
         {userStories.length > 0 && (
           <section aria-label="ユーザーストーリー">
             <h3>ユーザーストーリー（{userStories.length}）</h3>

@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   artifacts,
+  decisionCard,
   validateDocument,
   verificationGraph,
 } from "../src/model.mjs";
@@ -126,4 +127,60 @@ test("verification.mdのMermaidはHTMLと同じ要素・関係を持つ", () => 
 test("要素のない文書では図を出さない", () => {
   const md = artifacts(validateDocument(example()))["verification.md"];
   assert.doesNotMatch(md, /検証の関係図/u);
+});
+
+const story = (id, rules) => ({
+  actor: "担当者",
+  benefit: "効果",
+  evidence: [],
+  id,
+  model: "current",
+  origin: "inference",
+  rules,
+  title: `物語 ${id}`,
+  want: "望み",
+});
+const cardDoc = () =>
+  validateDocument({
+    ...example(),
+    existingTests: [
+      existingTest("t1", { method: "MBT", rules: ["r1", "r2"] }),
+      existingTest("t2", { method: "MBT", rules: ["r1"] }),
+    ],
+    rules: [rule("r1"), rule("r2")],
+    schemaVersion: 5,
+    userStories: [story("s1", ["r1"]), story("s2", ["r2"])],
+    verificationCandidates: [
+      candidate("c-del", { decision: "DELETE", tests: ["t1"] }),
+      candidate("c-add"),
+      hold,
+    ],
+  });
+
+test("判断カード: DELETEは他のテストが守らないルールとストーリーだけを示す", () => {
+  const card = decisionCard(cardDoc(), "c-del");
+  assert.deepEqual(
+    card.lost.rules.map((r) => r.id),
+    ["r2"]
+  );
+  assert.deepEqual(
+    card.lost.stories.map((s) => s.id),
+    ["s2"]
+  );
+  assert.equal(card.error, "誤り");
+});
+
+test("判断カード: 空の項目と他の判断は決めた文言を出す", () => {
+  const d = cardDoc();
+  const add = decisionCard(d, "c-add");
+  assert.equal(add.lostText, "変化なし");
+  assert.equal(add.limits, "保証範囲は未記入");
+  assert.equal(decisionCard(d, "nope"), undefined);
+});
+
+test("判断カードの内容がverification.mdに出る", () => {
+  const md = artifacts(cardDoc())["verification.md"];
+  assert.match(md, /- 守られなくなる範囲: 業務ルール: 規則 r2 \/ ユーザーストーリー: 物語 s2/u);
+  assert.match(md, /- 守られなくなる範囲: 変化なし/u);
+  assert.match(md, /- 保証しないこと: 保証範囲は未記入/u);
 });

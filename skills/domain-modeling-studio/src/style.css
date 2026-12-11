@@ -467,6 +467,11 @@ footer {
 .relation-diagram {
   height: 420px;
 }
+.decision-card {
+  border: 1px solid #d2dddd;
+  margin: 12px 0;
+  padding: 8px 12px;
+}
 .relation-diagram .react-flow {
   border: 1px solid #d2dddd;
 }
