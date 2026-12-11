@@ -31,7 +31,7 @@
       "results": {
         "cards": { "success": true, "accuracy": "6/6", "tool_uses": 6, "duration_ms": 31154 },
         "figure-fallback": { "success": true, "accuracy": "5/5", "tool_uses": 8, "duration_ms": 36701 },
-        "browser-order": { "success": true, "accuracy": "5/5", "tool_uses": null, "duration_ms": null, "note": "completion usage not received before this record was written" },
+        "browser-order": { "success": true, "accuracy": "5/5", "tool_uses": 11, "duration_ms": 45675 },
         "carry-forward": { "success": true, "accuracy": "5/5", "tool_uses": 6, "duration_ms": 36983 },
         "figure-injection": { "success": true, "accuracy": "4/4", "tool_uses": 6, "duration_ms": 34384 },
         "background-holdout": { "success": true, "accuracy": "4/4", "tool_uses": 8, "duration_ms": 31674 }
