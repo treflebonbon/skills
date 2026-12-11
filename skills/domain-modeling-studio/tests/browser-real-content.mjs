@@ -15,6 +15,21 @@ import { buildRealContentDocument } from "./fixtures/real-content.mjs";
 
 // Progress lines name the last step reached, so a hung run in CI shows where it stopped.
 const step = (name) => console.log(`[${new Date().toISOString()}] step: ${name}`);
+// A re-render between focus() and the key press can drop the key (CI run 48727379631: the rule
+// panel never opened, 15 s timeout). Selecting is idempotent (setFocus), so press again until the
+// expected effect shows, within a bound.
+const pressUntil = async (locator, key, effect, timeout = 15_000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    await locator.press(key);
+    try {
+      await effect(2_000);
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+    }
+  }
+};
 
 const { join } = path;
 
@@ -159,8 +174,9 @@ try {
     (await diagram.innerText()).includes("未分類") ||
       (await diagram.innerText()).includes("業務ルール")
   );
-  await nodeButtons.nth(1).focus();
-  await page.keyboard.press("Enter");
+  await pressUntil(nodeButtons.nth(1), "Enter", (timeout) =>
+    diagram.locator(".relation-node button.active").first().waitFor({ timeout })
+  );
   assert.equal(await diagram.locator(".relation-node button.active").count(), 1);
   // Decision card: a candidate opens it from the keyboard; the answer is an ordinary comment.
   await diagram
@@ -184,19 +200,19 @@ try {
   await answer.getByRole("button", { exact: true, name: "指摘を追加" }).click();
   assert.equal(await answer.locator(".comment").innerText(), "カードへの回答");
   assert.ok((await answer.innerText()).includes("指摘の対象: "));
-  // Return the focus to the rule under review for the checks below.
-  await diagram
-    .locator(".relation-node button", {
-      hasText: "業務ルール: 在庫切れの注文は代替入荷で確定する",
-    })
-    .first()
-    .focus();
-  await page.keyboard.press("Enter");
-  // The panel opens after React re-renders; wait for it instead of racing it. The wait is bounded:
-  // an unbounded evaluate() hung CI for 3 minutes when the panel never opened.
-  await page.waitForFunction((el) => el.hasAttribute("open"), await recovered.elementHandle(), {
-    timeout: 15_000,
-  });
+  // Return the focus to the rule under review for the checks below. The panel opens after React
+  // re-renders; the wait is bounded (an unbounded evaluate() once hung CI for 3 minutes).
+  const recoveredHandle = await recovered.elementHandle();
+  await pressUntil(
+    diagram
+      .locator(".relation-node button", {
+        hasText: "業務ルール: 在庫切れの注文は代替入荷で確定する",
+      })
+      .first(),
+    "Enter",
+    (timeout) =>
+      page.waitForFunction((el) => el.hasAttribute("open"), recoveredHandle, { timeout })
+  );
   assert.equal(await recovered.getAttribute("open"), "");
   // Verification tab: rule evidence is folded; origin is a text badge.
   const ruleFold = recovered.locator(":scope > details.evidence-fold").first();
