@@ -173,6 +173,14 @@ const unsafeMockups: [string, string][] = [
   ["script element", "<script>x</script>"],
   ["event attribute", '<p onclick="x()">a</p>'],
   ["external url", '<a href="https://example.com">a</a>'],
+  ["slash before an event attribute", "<svg/onload=alert(1)>"],
+  ["slash before an attribute on an allowed element", "<p/onclick=alert(1)>a</p>"],
+  ["unquoted attribute", "<div class=a onclick=alert(1)>a</div>"],
+  ["style attribute", '<div style="background:url(x)">a</div>'],
+  ["javascript link", '<a href="javascript:alert(1)">a</a>'],
+  ["image element", '<img src="x" alt="a">'],
+  ["comment", "<!-- x --><p>a</p>"],
+  ["stray angle bracket", "<p>a</p><"],
 ];
 for (const [name, mockup] of unsafeMockups)
   test(`mockup_rejects_${name.replaceAll(" ", "_")}`, () => {

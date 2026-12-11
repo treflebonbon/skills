@@ -27,7 +27,7 @@
 | choice | `id` `label` `consequence` | `id` は質問内で一意。`label` は短い選択肢名（コピーされる）、`consequence` は帰結（コピーされない） |
 | choice | `recommended` | 任意。推奨を先頭に置き `true` にする |
 | question | `figure` | 任意。`{ "svg": "<svg …>", "caption": "…" }` |
-| question | `mockup` | 任意。静的 HTML。script・イベント属性・外部 URL は不可 |
+| question | `mockup` | 任意。静的 HTML。許可した要素（`div` `p` `ul` `figure` `table` など）と属性（`class` `aria-label` `role` `title` と、同一文書の `href="#id"`）だけ。それ以外は生成時に拒否される |
 
 コピーされる Markdown に載るのは、質問の見出し・問い・選択した `label`・自由記述・コメントだけである。`context`、`consequence`、図は載らない。
 

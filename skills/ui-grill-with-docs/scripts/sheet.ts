@@ -100,8 +100,38 @@ export function validateSvg(svg: string): void {
 
 const ID = /^\w[\w.:-]*$/;
 const blank = (value: unknown) => typeof value !== "string" || value.trim() === "";
-const MOCKUP_FORBIDDEN =
-  /<\s*\/?\s*(script|iframe|object|embed|link|meta|style|template)\b|\son\w+\s*=|javascript:|https?:\/\/|\/\/[\w.-]+\.\w/i;
+const MOCKUP_ELEMENTS = new Set(
+  "div span p ul ol li figure figcaption strong em small b i br hr h3 h4 h5 section header footer nav table thead tbody tr th td a".split(
+    " ",
+  ),
+);
+const MOCKUP_ATTRIBUTES = new Set(
+  "class aria-label role title lang colspan rowspan href".split(" "),
+);
+const MOCKUP_TAG =
+  /<(\/?)([A-Za-z][A-Za-z0-9]*)((?:\s+[A-Za-z-]+(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))?)*)\s*(\/?)>/y;
+const MOCKUP_ATTRIBUTE = /\s+([A-Za-z-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
+
+// Static HTML only: every tag is tokenized strictly and checked against an allowlist; anything
+// the tokenizer cannot match (comments, "<svg/onload=...>", unquoted attributes) is rejected.
+function mockupProblem(html: string): string | null {
+  let position = html.indexOf("<");
+  while (position !== -1) {
+    MOCKUP_TAG.lastIndex = position;
+    const match = MOCKUP_TAG.exec(html);
+    if (!match) return "markup the checker cannot parse";
+    const [whole, closing, name, attributes] = match;
+    if (!MOCKUP_ELEMENTS.has(name!.toLowerCase())) return `element <${name}> is not allowed`;
+    if (closing && attributes) return "a closing tag has attributes";
+    for (const [, key, double, single] of attributes!.matchAll(MOCKUP_ATTRIBUTE)) {
+      if (!MOCKUP_ATTRIBUTES.has(key!.toLowerCase())) return `attribute ${key} is not allowed`;
+      if (key!.toLowerCase() === "href" && !/^#[\w.:-]+$/.test(double ?? single ?? ""))
+        return "href may only point at the same document (#id)";
+    }
+    position = html.indexOf("<", position + whole.length);
+  }
+  return null;
+}
 
 type Choice = { id: string; label: string; consequence?: string; recommended?: boolean };
 type Question = {
@@ -153,10 +183,12 @@ export function validateRound(input: unknown): Round {
       if (typeof q.figure?.svg !== "string") reject(`${where}: figure.svg must be a string`);
       if (blank(q.figure.caption)) reject(`${where}: figure.caption must be a non-empty string`);
     }
-    if (q.mockup !== undefined && (typeof q.mockup !== "string" || MOCKUP_FORBIDDEN.test(q.mockup)))
-      reject(
-        `${where}: mockup must be static HTML without scripts, event attributes, or external URLs`,
-      );
+    if (q.mockup !== undefined) {
+      const problem =
+        typeof q.mockup === "string" ? mockupProblem(q.mockup) : "mockup must be a string";
+      if (problem)
+        reject(`${where}: mockup must be static HTML from the allowed elements (${problem})`);
+    }
   }
   return round;
 }
