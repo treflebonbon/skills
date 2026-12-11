@@ -78,7 +78,7 @@ const doc = () =>
     ],
   });
 
-test("検証の関係図はストーリー・ルール・既存テスト・検証候補を段で並べ、未分類を分ける", () => {
+test("検証の関係図はユーザーストーリー・ルール・既存テスト・検証候補を段で並べ、未分類を分ける", () => {
   const g = verificationGraph(doc());
   const lane = (id) => g.nodes.find((n) => n.itemId === id).lane;
   assert.equal(lane("s1"), "story");
@@ -168,6 +168,44 @@ test("判断カード: DELETEは他のテストが守らないルールとスト
     ["s2"]
   );
   assert.equal(card.error, "誤り");
+});
+
+test("判断カード: ルールを守らない孤立テストの削除は孤立と示し、HTMLとverification.mdで同じ", () => {
+  const orphanDel = candidate("c-del", { decision: "DELETE", tests: ["t1"] });
+  delete orphanDel.rule;
+  const isolated = validateDocument({
+    ...example(),
+    existingTests: [
+      existingTest("t1", { method: "MBT", rules: [] }),
+      existingTest("t2", { method: "MBT", rules: ["r1"] }),
+    ],
+    rules: [rule("r1")],
+    schemaVersion: 5,
+    userStories: [],
+    verificationCandidates: [orphanDel],
+  });
+  assert.equal(
+    decisionCard(isolated, "c-del").lostText,
+    "なし（どのルールも守っていない既存テストです）"
+  );
+  assert.match(
+    artifacts(isolated)["verification.md"],
+    /- 守られなくなる範囲: なし（どのルールも守っていない既存テストです）/u
+  );
+  const kept = validateDocument({
+    ...isolated,
+    verificationCandidates: [
+      candidate("c-del", { decision: "DELETE", tests: ["t2"] }),
+    ],
+    existingTests: [
+      existingTest("t1", { method: "MBT", rules: ["r1"] }),
+      existingTest("t2", { method: "MBT", rules: ["r1"] }),
+    ],
+  });
+  assert.equal(
+    decisionCard(kept, "c-del").lostText,
+    "なし（他の既存テストが同じルールを守っています）"
+  );
 });
 
 test("判断カード: 空の項目と他の判断は決めた文言を出す", () => {

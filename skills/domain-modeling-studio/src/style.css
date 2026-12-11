@@ -456,7 +456,7 @@ footer {
   display: inline-block;
   padding: 1px 8px;
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
 }
@@ -468,12 +468,12 @@ footer {
   height: 420px;
 }
 .decision-card {
-  border: 1px solid #d2dddd;
+  border: 1px solid #c7d2d0;
   margin: 12px 0;
   padding: 8px 12px;
 }
 .relation-diagram .react-flow {
-  border: 1px solid #d2dddd;
+  border: 1px solid #c7d2d0;
 }
 .relation-node {
   width: 260px;
@@ -485,10 +485,10 @@ footer {
   overflow-wrap: anywhere;
 }
 .relation-node button.active {
-  outline: 3px solid #1f6f78;
+  outline: 3px solid #17645b;
 }
 .relation-node.flagged button {
-  border: 2px dashed #8a4b00;
+  border: 2px dashed #973f32;
 }
 .relation-node .lane-heading {
   display: block;

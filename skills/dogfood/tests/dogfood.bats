@@ -147,6 +147,32 @@ EOF
   grep -Fq 'Do not silently drop either option.' "$skill"
 }
 
+@test "skill rejects explore annotate conflict before side effects" {
+  local skill="$PROJECT_ROOT/skills/dogfood/SKILL.md"
+  local reject_line preflight_line
+
+  reject_line="$(grep -n '^0\. .*`--explore`.*`--annotate`' "$skill" | cut -d: -f1)"
+  preflight_line="$(grep -n '^1\.' "$skill" | cut -d: -f1)"
+
+  [ -n "$reject_line" ]
+  [ "$reject_line" -lt "$preflight_line" ]
+  grep -Fq 'or `--extension`' <<<"$(sed -n "${reject_line}p" "$skill")"
+  grep -Fq '`--resume <path>` (no runner runs' "$skill"
+}
+
+@test "explore is opt-in and leaves the runner path unchanged" {
+  local skill="$PROJECT_ROOT/skills/dogfood/SKILL.md"
+
+  grep -Fq -- '- `--explore`:' "$skill"
+  grep -Fq 'Without `--explore`, behavior is unchanged.' "$skill"
+}
+
+@test "explore cycles never count toward the zero-finding streak" {
+  local skill="$PROJECT_ROOT/skills/dogfood/SKILL.md"
+
+  grep -Fq 'A cycle run with `--explore` never counts either' "$skill"
+}
+
 @test "resume normalizes priority aliases and external evidence roots" {
   local mapping="$PROJECT_ROOT/skills/dogfood/references/severity-label-mapping.md"
   local parsing="$PROJECT_ROOT/skills/dogfood/references/report-parsing.md"

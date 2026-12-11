@@ -238,7 +238,7 @@ const candidateLines = (c, testById) => [
 ];
 const LANE_HEADINGS = {
   rule: "業務ルール",
-  story: "ストーリー",
+  story: "ユーザーストーリー",
   unclassified: "未分類",
   work: "既存テスト・検証候補",
 };
@@ -285,7 +285,7 @@ const VerificationDiagram = ({ doc, focus, setFocus }) => {
         edges={graph.edges.map((e) => ({
           ...e,
           markerEnd: { type: MarkerType.ArrowClosed },
-          style: { stroke: "#50676b", strokeWidth: 1.4 },
+          style: { stroke: "#203237", strokeWidth: 1.4 },
         }))}
         elementsSelectable={false}
         fitView
@@ -296,7 +296,7 @@ const VerificationDiagram = ({ doc, focus, setFocus }) => {
           ...graph.nodes.map((n) => ({
             data: {
               active: focus === n.itemId,
-              kind: `${n.kind} ${n.note ? "flagged" : ""}`,
+              kind: n.note ? `${n.kind} flagged` : n.kind,
               label: n.label,
               onSelect: () => setFocus(n.itemId),
             },
@@ -314,7 +314,7 @@ const VerificationDiagram = ({ doc, focus, setFocus }) => {
         edgesFocusable={false}
       >
         <FitOnResize />
-        <Background gap={24} color="#d2dddd" />
+        <Background gap={24} color="#c7d2d0" />
         <Controls showInteractive={false} />
       </ReactFlow>
     </section>
@@ -326,12 +326,9 @@ const DecisionCard = ({ doc, focus, setFocus }) => {
   if (!card) {
     return null;
   }
-  const title = verificationOf(doc).verificationCandidates.find(
-    (c) => c.id === focus
-  ).title;
   return (
     <section aria-label="判断カード" className="decision-card">
-      <h3>判断カード: {title}</h3>
+      <h3>判断カード: {card.title}</h3>
       {cardLines(card).map((line) => (
         <p key={line}>{line}</p>
       ))}
