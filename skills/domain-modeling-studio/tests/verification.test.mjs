@@ -879,7 +879,7 @@ test("生成物は業務ルールから代表例・性質・seed・反例を辿�
   );
   assert.match(
     ruleSection,
-    /代表例: 受諾済みの依頼をもう一度受諾する（現状 \/ 確認済み）/u
+    /代表例: 受諾済みの依頼をもう一度受諾する（現状 \/ 根拠付き）/u
   );
   assert.doesNotMatch(ruleSection, /初めて受諾する/u);
   const failed = section("### 既存テスト: 再受諾を拒否するテスト");

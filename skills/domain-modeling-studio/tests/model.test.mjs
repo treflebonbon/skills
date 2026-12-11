@@ -104,6 +104,17 @@ test("文書の各項目の形式を検査し、境界の1つ手前は受け付�
       /シナリオの前提・操作・結果が必要です/u,
     ],
     [
+      (d) => d.scenarios.push(scenario({ status: "confirmed" })),
+      (d) =>
+        d.scenarios.push(
+          scenario({
+            evidence: [{ path: "src/a.ts", revision: "a".repeat(40), symbol: "accept" }],
+            status: "confirmed",
+          })
+        ),
+      /根拠付きシナリオには根拠が必要です/u,
+    ],
+    [
       (d) => d.changes.push(change("done")),
       (d) => d.changes.push(change("agreed")),
       /実装変更候補の形式が不正です/u,

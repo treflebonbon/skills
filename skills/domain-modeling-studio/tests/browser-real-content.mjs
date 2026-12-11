@@ -226,7 +226,7 @@ try {
   // #105: representative examples, properties and the shrunk counterexample.
   for (const expected of [
     "代表例（1）",
-    "支払いを拒否された注文は確定しない（現状 · 確認済み）",
+    "支払いを拒否された注文は確定しない（現状 · 根拠付き）",
     "検証手法: プロパティベーステスト",
     "合意済みの性質（業務上の合意）: 支払いが拒否された注文は、明細や金額によらず確定しない",
     "事前条件: 在庫を予約できる、支払いが拒否される",
@@ -240,7 +240,7 @@ try {
   }
   assert.ok(
     recoveredText.includes(
-      "在庫切れの注文を代替入荷で確定する（現状 · 確認済み）"
+      "在庫切れの注文を代替入荷で確定する（現状 · 根拠付き）"
     )
   );
   assert.ok(

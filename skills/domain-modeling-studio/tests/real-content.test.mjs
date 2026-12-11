@@ -113,13 +113,13 @@ test("架空のcheckoutで、業務ルールから代表例・性質・反例を
   };
 
   const recovered = ruleBlock("在庫切れの注文は代替入荷で確定する");
-  assert.match(recovered, /代表例: 在庫切れの注文を代替入荷で確定する（現状 \/ 確認済み）/u);
+  assert.match(recovered, /代表例: 在庫切れの注文を代替入荷で確定する（現状 \/ 根拠付き）/u);
   assert.match(recovered, /判断: 保留/u);
   assert.match(recovered, /未合意の性質（コードで確認）: 在庫切れの注文の確定応答は/u);
   assert.match(recovered, /理由: 実装の式をそのまま期待値に写しており/u);
 
   const declined = ruleBlock("支払いが拒否された注文は確定しない");
-  assert.match(declined, /代表例: 支払いを拒否された注文は確定しない（現状 \/ 確認済み）/u);
+  assert.match(declined, /代表例: 支払いを拒否された注文は確定しない（現状 \/ 根拠付き）/u);
   assert.match(declined, /合意済みの性質（業務上の合意）: 支払いが拒否された注文は、明細や金額によらず確定しない/u);
   assert.match(declined, /未合意の性質（AIの推測）: 支払いの拒否理由が何であっても/u);
   assert.match(declined, /検証結果: 実行・失敗/u);
