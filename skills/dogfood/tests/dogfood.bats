@@ -193,6 +193,14 @@ EOF
   grep -Fq 'read [report-parsing.md](references/report-parsing.md) before appending' "$skill"
 }
 
+@test "exploration.md does not turn a missing capability into a browser fallback" {
+  local exploration="$PROJECT_ROOT/skills/dogfood/references/exploration.md"
+
+  grep -Fq 'keep using it and record the gap' "$exploration"
+  grep -Fq 'complete > partial > unavailable' "$exploration"
+  grep -Fq 'Do not create an empty `explore/console.log`' "$exploration"
+}
+
 @test "resume normalizes priority aliases and external evidence roots" {
   local mapping="$PROJECT_ROOT/skills/dogfood/references/severity-label-mapping.md"
   local parsing="$PROJECT_ROOT/skills/dogfood/references/report-parsing.md"

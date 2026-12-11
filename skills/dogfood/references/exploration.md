@@ -15,7 +15,7 @@ The runner inspects only the target's initial page. The exploration path covers 
 Use the internal browser of the runtime you are running in. Decide by which tool is actually available, not by guessing the product:
 
 1. An internal browser (Orca ADE, Claude Desktop, ChatGPT Desktop). Required capabilities: open a URL, interact with the page, take a screenshot, read console messages. Orca: follow the `orca-cli` skill's browser commands.
-2. Otherwise `playwright-cli` (load the official third-party skill).
+2. Otherwise, only when no internal browser exists, `playwright-cli` (load the official third-party skill). An internal browser that lacks a required capability is still an internal browser: keep using it and record the gap (see Evidence).
 3. Neither available: stop and say so. Never fall back to an unverified browser.
 
 Product-specific procedures are added here only after they are verified. Claude Desktop and ChatGPT Desktop are unverified, so use the capabilities above and nothing more.
@@ -29,6 +29,8 @@ Per visited page, collect into `explore/` under the evidence root (`explore/NN-<
 - Visited URL
 
 Network logs and video are optional, only when the browser supports them. If a required item cannot be collected, set `Evidence status: partial` and add a warning. Do not invent evidence.
+
+Edit the report header's `Evidence status` line in place; the worst status wins (complete > partial > unavailable), and `Run status` stays as the runner reported it. Add a header warning such as `Warnings: explore: <browser> cannot read console messages; console errors not collected`. Do not create an empty `explore/console.log`. For a finding's `Category`, pick the closest one.
 
 ## Rules
 
