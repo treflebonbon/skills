@@ -223,7 +223,7 @@
       ]
     }
   ],
-  "convergence": "not converged and stopped at a resource cutoff after four iterations. Iterations 3 and 4 met every [critical] item in five of six and six of six scenarios (iteration 3's browser-order failure was scoring variance, removed by the iteration-4 harness clarification), steps stayed at 5-8 and duration at 25-38 s, and the points raised in iteration 4 are finer details (wording of a link, an inferred follow-up, a rationale-only edit). Quantitative convergence criteria (two consecutive rounds with no new unclear points) are unverified.",
+  "convergence": "not converged and stopped at a resource cutoff after four iterations. Iterations 3 and 4 met every [critical] item in five of six and six of six scenarios (iteration 3's browser-order failure was scoring variance, removed by the iteration-4 harness clarification), steps stayed at 5-8 and duration at 25-41 s, and the points raised in iteration 4 are finer details (wording of a link, an inferred follow-up, a rationale-only edit). Quantitative convergence criteria (two consecutive rounds with no new unclear points) are unverified.",
   "ledger": [
     {
       "pattern": "assumptions left implicit",
