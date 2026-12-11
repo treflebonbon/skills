@@ -1190,6 +1190,54 @@ export const verificationGraph = (doc) => {
     nodes,
   };
 };
+// Derived, never stored: the decision card of one verification candidate, shared by the HTML
+// and verification.md. Only DELETE and MERGE lose protection: rules of the target tests that no
+// other existing test keeps, and the stories that need them.
+export const decisionCard = (doc, candidateId) => {
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
+  const c = verificationCandidates.find((item) => item.id === candidateId);
+  if (!c) {
+    return undefined;
+  }
+  const targets = new Set(c.tests ?? []);
+  const kept = new Set(
+    existingTests.filter((t) => !targets.has(t.id)).flatMap((t) => t.rules)
+  );
+  const lostIds = new Set(
+    ["DELETE", "MERGE"].includes(c.decision)
+      ? existingTests
+          .filter((t) => targets.has(t.id))
+          .flatMap((t) => t.rules)
+          .filter((r) => !kept.has(r))
+      : []
+  );
+  const lost = ["DELETE", "MERGE"].includes(c.decision)
+    ? {
+        rules: rules.filter((r) => lostIds.has(r.id)),
+        stories: userStories.filter((s) => s.rules.some((r) => lostIds.has(r))),
+      }
+    : undefined;
+  const names = (items, label) => items.map((i) => i[label]).join("、");
+  const lostText = !lost
+    ? "変化なし"
+    : lost.rules.length === 0
+      ? "なし（他の既存テストが同じルールを守っています）"
+      : `業務ルール: ${names(lost.rules, "statement")}${lost.stories.length ? ` / ユーザーストーリー: ${names(lost.stories, "title")}` : ""}`;
+  return {
+    decision: DECISIONS[c.decision],
+    error: c.error || "未記入",
+    limits: c.plan ? c.plan.limits : "保証範囲は未記入",
+    lost,
+    lostText,
+  };
+};
+export const cardLines = (card, escape = String) => [
+  `検出したい誤り: ${escape(card.error)}`,
+  `${LIMITS_LABEL}: ${escape(card.limits)}`,
+  `守られなくなる範囲: ${escape(card.lostText)}`,
+  `判断: ${card.decision}`,
+];
 const verificationMermaid = (graph) => {
   const ids = new Map(graph.nodes.map((n, i) => [n.id, `V${i}`]));
   const line = (n) => `${ids.get(n.id)}["${mermaidText(n.label)}"]`;
@@ -1260,6 +1308,8 @@ const verificationMarkdown = (doc) => {
         (testId) =>
           `対象の既存テスト: ${md(testById.get(testId).title)}（${md(testId)}）`
       ),
+      "判断カード:",
+      ...cardLines(decisionCard(doc, c.id), md).map((line) => `- ${line}`),
       refs(c.evidence),
     ].join("\n");
   const candidateBlock = (items) => {

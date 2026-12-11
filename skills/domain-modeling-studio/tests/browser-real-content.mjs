@@ -147,6 +147,28 @@ try {
   await nodeButtons.nth(1).focus();
   await page.keyboard.press("Enter");
   assert.equal(await diagram.locator(".relation-node button.active").count(), 1);
+  // Decision card: a candidate opens it from the keyboard; the answer is an ordinary comment.
+  await diagram
+    .locator(".relation-node button", {
+      hasText: "検証候補: 支払い拒否のAlloyモデルを維持する",
+    })
+    .focus();
+  await page.keyboard.press("Enter");
+  const card = page.getByLabel("判断カード", { exact: true });
+  const cardText = await card.innerText();
+  for (const expected of [
+    "検出したい誤り: ",
+    "保証しないこと: 探索範囲より大きい",
+    "守られなくなる範囲: 変化なし",
+    "判断: 維持",
+  ]) {
+    assert.ok(cardText.includes(expected), expected);
+  }
+  const answer = page.getByLabel("検証への指摘", { exact: true });
+  await answer.getByLabel("指摘を入力", { exact: false }).fill("カードへの回答");
+  await answer.getByRole("button", { exact: true, name: "指摘を追加" }).click();
+  assert.equal(await answer.locator(".comment").innerText(), "カードへの回答");
+  assert.ok((await answer.innerText()).includes("指摘の対象: "));
   // Return the focus to the rule under review for the checks below.
   await diagram
     .locator(".relation-node button", {
