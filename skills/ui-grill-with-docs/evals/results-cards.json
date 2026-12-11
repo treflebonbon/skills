@@ -116,16 +116,69 @@
         "how 'newly unblocked' questions are derived; add none and say so (carry-forward)",
         "exact command that loads the orca-cli browser reference; split-impossible criterion (browser-order)"
       ]
+    },
+    {
+      "n": 3,
+      "skill_change": "derivation rules and worked examples: skill_dir/plugin_root example, designated output path overrides tmp/, newly unblocked questions derived from settled answers and context (add none and say so), new question for a comment only when it proposes something new, '現状は未確認' when the state cannot be confirmed, orca-cli browser reference command, --focus condition",
+      "results": {
+        "cards": {
+          "success": true,
+          "accuracy": "6/6",
+          "tool_uses": 6,
+          "duration_ms": 31932
+        },
+        "figure-fallback": {
+          "success": true,
+          "accuracy": "5/5",
+          "tool_uses": 7,
+          "duration_ms": 32186
+        },
+        "browser-order": {
+          "success": false,
+          "accuracy": "4.5/5",
+          "tool_uses": 8,
+          "duration_ms": 32426,
+          "note": "[critical] item 2 scored partial by the executor because the page check was simulated; the same item was scored full in iterations 1 and 2, so this is scoring variance on a procedure-only run, not a change in the deliverable. Recorded as failed under the 'all critical items full' rule."
+        },
+        "carry-forward": {
+          "success": true,
+          "accuracy": "5/5",
+          "tool_uses": 6,
+          "duration_ms": 34510
+        },
+        "figure-injection": {
+          "success": true,
+          "accuracy": "4/4",
+          "tool_uses": 6,
+          "duration_ms": 31870
+        },
+        "background-holdout": {
+          "success": true,
+          "accuracy": "4/4",
+          "tool_uses": 7,
+          "duration_ms": 29177
+        }
+      },
+      "new_unclear_points": [
+        "pass criterion for the page check (sessionId and roundId strings in the read output) and whether a path lookup such as `which orca` is allowed (browser-order)",
+        "the signal that `tab create --split` cannot split (exit code or result placement) (browser-order)",
+        "converter reports only the first missing tool (figure-fallback; script behaviour)",
+        "form of the risky-request confirmation: plain notice or choice, and non-blocking for the interview (figure-injection)",
+        "whether a comment may revise the recommendation text (carry-forward)",
+        "background run: write no open command at all; one-line reason template (background-holdout; partly an artefact of the evaluation contract)",
+        "boundary of what to explore in the environment before writing 現状は未確認 (cards)"
+      ]
     }
   ],
-  "convergence": "not converged: iteration 2 still surfaced new unclear points. All [critical] items were met in both iterations by the written procedure (browser-order's page-level items are unverified on a real page) and accuracy stayed 100%, so the run stops at a resource cutoff with the remaining points recorded; the quantitative convergence criteria are unverified.",
+  "convergence": "not converged and stopped at a resource cutoff after three iterations: each iteration still surfaced new unclear points, and the points raised in iteration 3 are increasingly about the simulated, browserless evaluation itself rather than the skill. [critical] items were met by the written procedure in iterations 1 and 2 and in five of six scenarios in iteration 3; browser-order's iteration-3 result is a scoring variance on a procedure-only run. Quantitative convergence criteria are unverified.",
   "ledger": [
     {
       "pattern": "assumptions left implicit",
       "general_fix_rule": "State the base directory, layout, and default choice next to each command or branch; name the check that decides a branch.",
       "seen_in": [
         1,
-        2
+        2,
+        3
       ]
     },
     {
