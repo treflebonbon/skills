@@ -13,7 +13,7 @@
 
 The enclosing scope is critical. In `let value = helper()?; later(value)`, failure in helper returns before `later`. A later `.or_else(...)` on `later(value)` cannot catch that earlier error. A caller wrapping the entire function's returned Result can handle it. Keep those two handler scopes separate in the diagram.
 
-Inspect `From` implementations and `#[from]` declarations. Label the conversion when an error changes at `?`; do not invent a From mapping from type names alone. An error-transforming helper is not a recovery helper just because it is called "handle_error".
+When the error type is unchanged at a `?`, draw no conversion label. Inspect `From` implementations and `#[from]` declarations. Label the conversion when an error changes at `?`; do not invent a From mapping from type names alone. An error-transforming helper is not a recovery helper just because it is called "handle_error".
 
 Read explicit `match`, early `return`, loops, async joins, and `Drop`/cleanup code that affects the requested flow. A joined set of futures does not imply a serial railway. If cleanup or an unavailable dependency cannot be characterized from source, state that limit rather than adding fabricated success/error edges.
 
