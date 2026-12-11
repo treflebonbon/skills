@@ -231,3 +231,54 @@ test("ストーリーはverification.mdに出て、verificationOfは省略時に
   assert.match(md, /受注担当者/u);
   assert.deepEqual(verificationOf(example()).userStories, []);
 });
+
+const notes = (mutate) =>
+  artifacts(validateDocument(v5(mutate)))["verification.md"];
+const adapter = { evidence: [ref], kind: "ADAPTER_INTEGRATION", origin: "code" };
+
+test("verification.mdは孤立した既存テストを注記し、孤立はMERGEを拒否する根拠にならない", () => {
+  assert.doesNotMatch(notes(), /孤立/u);
+  const orphan = existingTest({ id: "orphan", rules: [], title: "孤立したテスト" });
+  assert.match(
+    notes((d) => d.existingTests.push(orphan)),
+    /孤立した既存テスト: 孤立したテスト（orphan）/u
+  );
+  assert.doesNotThrow(() =>
+    validateDocument(
+      v5((d) => {
+        d.existingTests.push(orphan);
+        d.verificationCandidates.push({
+          boundary: orphan.boundary,
+          decision: "MERGE",
+          error: "重複",
+          evidence: [ref],
+          id: "merge",
+          reason: "統合する",
+          rule: "accept-once",
+          tests: ["accept-once-test"],
+          title: "統合",
+        });
+      })
+    )
+  );
+});
+
+test("重複の疑いは同ルール・同境界・同手法の既存テストにだけ付く", () => {
+  const withSecond = (second, first = {}) =>
+    notes((d) => {
+      Object.assign(d.existingTests[0], { method: "MBT", ...first });
+      d.existingTests.push(existingTest({ id: "t2", method: "MBT", title: "二つ目", ...second }));
+    });
+  assert.match(withSecond({}), /重複の疑い: 再受諾を拒否するテスト（.*）、二つ目（t2）/u);
+  assert.doesNotMatch(withSecond({ boundary: adapter }), /- 重複の疑い: /u);
+  assert.doesNotMatch(withSecond({ method: "MUTATION" }), /- 重複の疑い: /u);
+  assert.doesNotMatch(withSecond({ rules: [] }), /- 重複の疑い: /u);
+  const three = notes((d) => {
+    d.existingTests[0].method = "MBT";
+    d.existingTests.push(
+      existingTest({ boundary: adapter, id: "t2", method: "MBT" }),
+      existingTest({ id: "t3", method: "MUTATION" })
+    );
+  });
+  assert.doesNotMatch(three, /- 重複の疑い: /u);
+});
