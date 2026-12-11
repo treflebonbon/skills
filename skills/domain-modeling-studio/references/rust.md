@@ -9,7 +9,7 @@
 | `or_else` | Run the handler only for Err; its returned Result may succeed or fail. Read match arms to determine which variants recover. |
 | `inspect`, `inspect_err` | Observe the corresponding variant, preserving it. These callbacks do not provide a new Result error channel. |
 | `unwrap_or`, `unwrap_or_else` | Produce a plain final value, ending the Result channel; lazy/eager fallback evaluation differs. |
-| `unwrap`, `expect` | Ok produces a value; Err can panic. Panic exits the ordinary Err lane. |
+| `unwrap`, `expect` | Ok produces a value; Err can panic. Panic exits the ordinary Err lane: model the Ok side as the continuing `STAGE` and the Err side as an `OUTSIDE_TYPED_ERROR` panic node. |
 
 The enclosing scope is critical. In `let value = helper()?; later(value)`, failure in helper returns before `later`. A later `.or_else(...)` on `later(value)` cannot catch that earlier error. A caller wrapping the entire function's returned Result can handle it. Keep those two handler scopes separate in the diagram.
 
