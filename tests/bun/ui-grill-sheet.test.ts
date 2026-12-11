@@ -1,9 +1,14 @@
-import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../..");
+
+const temporaryDirectories: string[] = [];
+afterAll(() => {
+  for (const dir of temporaryDirectories) rmSync(dir, { recursive: true, force: true });
+});
 const run = resolve(root, "lib/bun/run");
 const script = resolve(root, "skills/ui-grill-with-docs/scripts/sheet.ts");
 
@@ -28,6 +33,7 @@ function question(extra: Record<string, unknown> = {}) {
 
 function generate(round: unknown) {
   const dir = mkdtempSync(join(tmpdir(), "ui-grill-sheet-"));
+  temporaryDirectories.push(dir);
   const input = join(dir, "round.json");
   const output = join(dir, "sheet.html");
   writeFileSync(input, JSON.stringify(round));

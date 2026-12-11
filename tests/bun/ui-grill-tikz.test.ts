@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  rmSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -11,6 +12,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../..");
+
+const temporaryDirectories: string[] = [];
+afterAll(() => {
+  for (const dir of temporaryDirectories) rmSync(dir, { recursive: true, force: true });
+});
 const script = resolve(root, "skills/ui-grill-with-docs/scripts/tikz-to-svg.ts");
 
 const GOOD_SVG =
@@ -19,6 +25,7 @@ const GOOD_SVG =
 // Stubs stand in for lualatex and pdftocairo so the contract is testable without TeX.
 function setup(options: { lualatex?: string; pdftocairo?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ui-grill-tikz-"));
+  temporaryDirectories.push(dir);
   const bin = join(dir, "bin");
   mkdirSync(bin);
   const stub = (name: string, body: string) => {
@@ -151,6 +158,7 @@ test.skipIf(!real)(
   "real_conversion_of_a_japanese_figure_passes_the_svg_check",
   () => {
     const dir = mkdtempSync(join(tmpdir(), "ui-grill-tikz-real-"));
+    temporaryDirectories.push(dir);
     const input = join(dir, "figure.tex");
     const output = join(dir, "figure.svg");
     writeFileSync(
