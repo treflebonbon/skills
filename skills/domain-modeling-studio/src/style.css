@@ -452,3 +452,45 @@ footer {
     flex-wrap: wrap;
   }
 }
+.origin-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.evidence-fold > summary {
+  font-size: 12px;
+}
+
+.relation-diagram {
+  height: 420px;
+}
+.decision-card {
+  border: 1px solid #d2dddd;
+  margin: 12px 0;
+  padding: 8px 12px;
+}
+.relation-diagram .react-flow {
+  border: 1px solid #d2dddd;
+}
+.relation-node {
+  width: 260px;
+}
+.relation-node button {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.relation-node button.active {
+  outline: 3px solid #1f6f78;
+}
+.relation-node.flagged button {
+  border: 2px dashed #8a4b00;
+}
+.relation-node .lane-heading {
+  display: block;
+  padding: 0 0 0.25rem;
+}

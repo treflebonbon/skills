@@ -66,16 +66,44 @@ export const METHODS = {
 };
 const views = ["current", "proposed"];
 const VIEW_LABELS = { current: "現状", proposed: "改善案" };
-const VERIFICATION_KEYS = ["rules", "existingTests", "verificationCandidates"];
+const VERIFICATION_KEYS = [
+  "rules",
+  "existingTests",
+  "verificationCandidates",
+  "userStories",
+];
+// schemaVersion 5 requires userStories; older documents omit it.
+const V5_ARRAYS = ["rules", "existingTests", "verificationCandidates"];
 // Retired verification records use these entity names under view "verification".
 const VERIFICATION_ENTITIES = {
   existingTests: "existingTest",
   rules: "rule",
+  userStories: "userStory",
   verificationCandidates: "verificationCandidate",
 };
 // schemaVersion 2 documents carry no verification records; read them as empty.
 export const verificationOf = (doc) =>
   Object.fromEntries(VERIFICATION_KEYS.map((key) => [key, doc[key] ?? []]));
+// Derived, never stored: tests keeping no rule (orphans), and tests sharing a rule,
+// a boundary kind and a decided method (suspected duplicates). Shared by the HTML and Markdown.
+export const testFindings = (existingTests) => {
+  const groups = new Map();
+  for (const t of existingTests) {
+    for (const rule of t.method ? t.rules : []) {
+      const key = JSON.stringify([rule, t.boundary.kind, t.method]);
+      groups.set(key, [...(groups.get(key) ?? []), t]);
+    }
+  }
+  return {
+    duplicates: [...groups]
+      .filter(([, tests]) => tests.length > 1)
+      .map(([key, tests]) => {
+        const [rule, boundary, method] = JSON.parse(key);
+        return { boundary, method, rule, tests };
+      }),
+    isolated: existingTests.filter((t) => t.rules.length === 0),
+  };
+};
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v) => typeof v === "string";
 // Object.hasOwn stringifies its key, so ["PROPERTY"] would otherwise pass.
@@ -344,7 +372,7 @@ const validateResult = (result) => {
     "探索した範囲は実際の実行結果にだけ記録できます"
   );
 };
-const validateExistingTest = (item, rules) => {
+const validateExistingTest = (item, rules, version) => {
   need(
     object(item) && nonempty(item.title) && Array.isArray(item.evidence),
     "既存テストの形式が不正です"
@@ -353,9 +381,9 @@ const validateExistingTest = (item, rules) => {
   need(item.evidence.length > 0, "既存テストの形式が不正です（読んだ位置の根拠が必要です）");
   need(
     Array.isArray(item.rules) &&
-      item.rules.length > 0 &&
+      (version >= 5 || item.rules.length > 0) &&
       item.rules.every((ruleId) => rules.has(ruleId)),
-    "既存テストが守る業務ルールが見つかりません"
+    "既存テストが守る業務ルールが見つかりません（業務ルールのない既存テストにはschemaVersion: 5が必要です）"
   );
   need(
     item.rules.every((ruleId) => rules.get(ruleId).model === "current"),
@@ -459,7 +487,14 @@ const validatePlan = (item) => {
     "ミューテーションテストの候補には検出を確かめる既存テストが必要です"
   );
 };
-const validateCandidate = (item, rules, tests) => {
+// Only a v5 DELETE of tests that keep no rule may omit the rule.
+const isolatedDelete = (item, tests, version) =>
+  version >= 5 &&
+  item.decision === "DELETE" &&
+  item.rule === undefined &&
+  (item.tests ?? []).length > 0 &&
+  item.tests.every((testId) => tests.get(testId)?.rules.length === 0);
+const validateCandidate = (item, rules, tests, version) => {
   need(
     object(item) &&
       nonempty(item.title) &&
@@ -479,7 +514,7 @@ const validateCandidate = (item, rules, tests) => {
   need(
     unjustified(item) ||
       (nonempty(item.error) &&
-        item.rule !== undefined &&
+        (item.rule !== undefined || isolatedDelete(item, tests, version)) &&
         item.boundary !== undefined &&
         nonempty(item.reason)),
     "保留以外の検証候補には検出したい誤り・守る業務ルール・検証の境界・理由が必要です"
@@ -510,6 +545,28 @@ const validateCandidate = (item, rules, tests) => {
     "対象の既存テストが守る業務ルールと一致しません"
   );
 };
+const validateStory = (story, rules) => {
+  need(
+    object(story) &&
+      nonempty(story.title) &&
+      nonempty(story.actor) &&
+      nonempty(story.want) &&
+      nonempty(story.benefit) &&
+      views.includes(story.model),
+    "ユーザーストーリーの形式が不正です"
+  );
+  provenance(story);
+  need(
+    Array.isArray(story.rules) &&
+      story.rules.length > 0 &&
+      story.rules.every((ruleId) => rules.has(ruleId)),
+    "ユーザーストーリーの業務ルールが見つかりません"
+  );
+  need(
+    story.rules.every((ruleId) => rules.get(ruleId).model === story.model),
+    "ユーザーストーリーは同じmodelの業務ルールだけを指せます"
+  );
+};
 const validateScenarioRules = (scenario, rules) => {
   const refs = scenario.rules ?? [];
   need(
@@ -530,10 +587,13 @@ const validateVerification = (doc) => {
     );
     return;
   }
-  for (const key of VERIFICATION_KEYS) {
+  const version = doc.schemaVersion;
+  for (const key of version >= 5 ? VERIFICATION_KEYS : V5_ARRAYS) {
     need(Array.isArray(doc[key]), `${key}は配列で指定してください`);
   }
-  const ids = VERIFICATION_KEYS.flatMap((key) => doc[key]).map((i) => i?.id);
+  const ids = VERIFICATION_KEYS.flatMap((key) => doc[key] ?? []).map(
+    (i) => i?.id
+  );
   need(
     ids.every(id) && new Set(ids).size === ids.length,
     "業務ルール・既存テスト・検証候補のIDが不正または重複しています"
@@ -543,14 +603,17 @@ const validateVerification = (doc) => {
   }
   const rules = new Map(doc.rules.map((rule) => [rule.id, rule]));
   for (const item of doc.existingTests) {
-    validateExistingTest(item, rules);
+    validateExistingTest(item, rules, version);
   }
   const tests = new Map(doc.existingTests.map((item) => [item.id, item]));
   for (const item of doc.verificationCandidates) {
-    validateCandidate(item, rules, tests);
+    validateCandidate(item, rules, tests, version);
   }
   for (const item of doc.scenarios) {
     validateScenarioRules(item, rules);
+  }
+  for (const item of doc.userStories ?? []) {
+    validateStory(item, rules);
   }
 };
 
@@ -613,13 +676,20 @@ const hasV4Fields = (doc) =>
       t?.result?.counterexample !== undefined ||
       t?.result?.scope !== undefined
   );
+// Fields added in schemaVersion 5. Rule-less tests and deletes fail their own checks below.
+const hasV5Fields = (doc) =>
+  doc.userStories !== undefined;
 export const validateDocument = (doc) => {
   need(
-    object(doc) && [2, 3, 4].includes(doc.schemaVersion),
-    "未対応のモデル形式です（schemaVersion: 2・3・4のいずれかが必要）"
+    object(doc) && [2, 3, 4, 5].includes(doc.schemaVersion),
+    "未対応のモデル形式です（schemaVersion: 2・3・4・5のいずれかが必要）"
   );
   need(
-    doc.schemaVersion === 4 || !hasV4Fields(doc),
+    doc.schemaVersion >= 5 || !hasV5Fields(doc),
+    "ユーザーストーリーにはschemaVersion: 5が必要です"
+  );
+  need(
+    doc.schemaVersion >= 4 || !hasV4Fields(doc),
     "代表例の業務ルール・検証手法・性質・計画・seed・反例・探索した範囲にはschemaVersion: 4が必要です"
   );
   need(id(doc.sessionId) && id(doc.revision), "sessionId・revisionが不正です");
@@ -758,6 +828,19 @@ const preservesItems = (incoming, previous, view, key, seed) =>
         canonical(get(item)) === canonical(get(next))
     );
   });
+// A retired verification ID may not come back as a different kind of record.
+const reusesNoRetiredId = (incoming) =>
+  incoming.retired
+    .filter((entry) => entry.view === "verification")
+    .every((entry) =>
+      VERIFICATION_KEYS.every(
+        (key) =>
+          VERIFICATION_ENTITIES[key] === entry.entity ||
+          !verificationOf(incoming)[key].some(
+            (item) => item.id === entry.item.id
+          )
+      )
+    );
 const preservesReview = (incoming, saved) => {
   const previous = saved.document;
   let seed;
@@ -767,6 +850,8 @@ const preservesReview = (incoming, saved) => {
     return false;
   }
   return (
+    incoming.schemaVersion >= previous.schemaVersion &&
+    reusesNoRetiredId(incoming) &&
     incoming.repository.name === previous.repository.name &&
     incoming.repository.revision === previous.repository.revision &&
     previous.unresolved.every(
@@ -1026,11 +1111,165 @@ export const candidateGroups = (candidates) => ({
     ])
     .filter(([, items]) => items.length > 0),
 });
+// Derived, never stored: the verification relation diagram shared by the HTML and
+// verification.md. Layout is column per lane; every node carries its record id as itemId.
+const LANES = ["story", "rule", "work", "unclassified"];
+const LANE_PREFIX = {
+  candidate: "検証候補",
+  rule: "業務ルール",
+  story: "ストーリー",
+  test: "既存テスト",
+};
+export const verificationGraph = (doc) => {
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
+  const findings = testFindings(existingTests);
+  const notes = new Map();
+  for (const t of findings.isolated) {
+    notes.set(t.id, "孤立の疑い");
+  }
+  for (const d of findings.duplicates) {
+    for (const t of d.tests) {
+      notes.set(t.id, "重複の疑い");
+    }
+  }
+  const storied = new Set(userStories.flatMap((s) => s.rules));
+  const items = [
+    ...userStories.map((s) => ["story", "story", s.id, s.title]),
+    ...rules.map((r) => [
+      "rule",
+      storied.has(r.id) ? "rule" : "unclassified",
+      r.id,
+      r.statement,
+    ]),
+    ...existingTests.map((t) => ["test", "work", t.id, t.title]),
+    ...verificationCandidates.map((c) => [
+      "candidate",
+      c.decision === "DECLINE" || !c.rule ? "unclassified" : "work",
+      c.id,
+      c.title,
+    ]),
+  ];
+  const rows = new Map(LANES.map((lane) => [lane, 0]));
+  const nodes = items.map(([kind, lane, itemId, title]) => {
+    const row = rows.get(lane);
+    rows.set(lane, row + 1);
+    const note = notes.get(itemId);
+    return {
+      id: `${kind}:${itemId}`,
+      itemId,
+      kind,
+      label: `${LANE_PREFIX[kind]}: ${title}${note ? `（${note}）` : ""}`,
+      lane,
+      note,
+      title,
+      x: LANES.indexOf(lane) * 320,
+      y: row * 110,
+    };
+  });
+  const edge = (source, target) => ({
+    id: `${source}->${target}`,
+    source,
+    target,
+  });
+  return {
+    edges: [
+      ...userStories.flatMap((s) =>
+        s.rules.map((r) => edge(`story:${s.id}`, `rule:${r}`))
+      ),
+      ...existingTests.flatMap((t) =>
+        t.rules.map((r) => edge(`rule:${r}`, `test:${t.id}`))
+      ),
+      ...verificationCandidates.flatMap((c) => [
+        ...(c.rule ? [edge(`rule:${c.rule}`, `candidate:${c.id}`)] : []),
+        ...(c.tests ?? []).map((t) =>
+          edge(`candidate:${c.id}`, `test:${t}`)
+        ),
+      ]),
+    ],
+    nodes,
+  };
+};
+// Derived, never stored: the decision card of one verification candidate, shared by the HTML
+// and verification.md. Only DELETE and MERGE lose protection: rules of the target tests that no
+// other existing test keeps, and the stories that need them.
+export const decisionCard = (doc, candidateId) => {
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
+  const c = verificationCandidates.find((item) => item.id === candidateId);
+  if (!c) {
+    return undefined;
+  }
+  const targets = new Set(c.tests ?? []);
+  const kept = new Set(
+    existingTests.filter((t) => !targets.has(t.id)).flatMap((t) => t.rules)
+  );
+  const lostIds = new Set(
+    ["DELETE", "MERGE"].includes(c.decision)
+      ? existingTests
+          .filter((t) => targets.has(t.id))
+          .flatMap((t) => t.rules)
+          .filter((r) => !kept.has(r))
+      : []
+  );
+  const lost = ["DELETE", "MERGE"].includes(c.decision)
+    ? {
+        rules: rules.filter((r) => lostIds.has(r.id)),
+        stories: userStories.filter((s) => s.rules.some((r) => lostIds.has(r))),
+      }
+    : undefined;
+  const names = (items, label) => items.map((i) => i[label]).join("、");
+  const lostText = !lost
+    ? "変化なし"
+    : lost.rules.length === 0
+      ? "なし（他の既存テストが同じルールを守っています）"
+      : `業務ルール: ${names(lost.rules, "statement")}${lost.stories.length ? ` / ユーザーストーリー: ${names(lost.stories, "title")}` : ""}`;
+  return {
+    decision: DECISIONS[c.decision],
+    error: c.error || "未記入",
+    limits: c.plan ? c.plan.limits : "保証範囲は未記入",
+    lost,
+    lostText,
+  };
+};
+export const cardLines = (card, escape = String) => [
+  `検出したい誤り: ${escape(card.error)}`,
+  `${LIMITS_LABEL}: ${escape(card.limits)}`,
+  `守られなくなる範囲: ${escape(card.lostText)}`,
+  `判断: ${card.decision}`,
+];
+const verificationMermaid = (graph) => {
+  const ids = new Map(graph.nodes.map((n, i) => [n.id, `V${i}`]));
+  const line = (n) => `${ids.get(n.id)}["${mermaidText(n.label)}"]`;
+  const inLane = (lane) => graph.nodes.filter((n) => n.lane === lane);
+  const unclassified = inLane("unclassified");
+  return [
+    "flowchart LR",
+    ...graph.nodes.filter((n) => n.lane !== "unclassified").map((n) => `  ${line(n)}`),
+    ...(unclassified.length
+      ? [
+          '  subgraph U["未分類"]',
+          ...unclassified.map((n) => `    ${line(n)}`),
+          "  end",
+        ]
+      : []),
+    ...graph.edges.map((e) => `  ${ids.get(e.source)} --> ${ids.get(e.target)}`),
+  ].join("\n");
+};
 const TIA_NOTE =
   "TIA（変更時に先に実行するテストの選択）の選外は、統合・削除の理由になりません。";
 const verificationMarkdown = (doc) => {
-  const { existingTests, rules, verificationCandidates } = verificationOf(doc);
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
   const testById = new Map(existingTests.map((t) => [t.id, t]));
+  const storySection = (s) =>
+    [
+      `\n## ユーザーストーリー: ${md(s.title)}`,
+      `ID: ${md(s.id)} / ${VIEW_LABELS[s.model]} / ${ORIGINS[s.origin]}`,
+      `${md(s.actor)}が、${md(s.want)}。理由: ${md(s.benefit)}`,
+      `守る業務ルール: ${s.rules.map((r) => md(r)).join("、")}`,
+      refs(s.evidence),
+    ].join("\n");
   const testSection = (t) =>
     [
       `\n### 既存テスト: ${md(t.title)}`,
@@ -1069,6 +1308,8 @@ const verificationMarkdown = (doc) => {
         (testId) =>
           `対象の既存テスト: ${md(testById.get(testId).title)}（${md(testId)}）`
       ),
+      "判断カード:",
+      ...cardLines(decisionCard(doc, c.id), md).map((line) => `- ${line}`),
       refs(c.evidence),
     ].join("\n");
   const candidateBlock = (items) => {
@@ -1084,12 +1325,18 @@ const verificationMarkdown = (doc) => {
     ];
   };
   const unassigned = verificationCandidates.filter((c) => !c.rule);
+  const findings = testFindings(existingTests);
+  const diagram = verificationGraph(doc);
   return [
     "# 検証方針",
     "根拠と検証結果は別の区分です。根拠はコードで確認・業務上の合意・AIの推測・未検証の改善案を、検証結果はテストや形式モデルを実際にどう扱ったかを示します。テストを読んだことは、実行や合格を意味しません。" + EXAMPLES_AND_PROPERTIES_NOTE,
     ...(verificationCandidates.some((c) => ["MERGE", "DELETE"].includes(c.decision))
       ? [TIA_NOTE]
       : []),
+    ...(diagram.nodes.length
+      ? ["\n## 検証の関係図", "```mermaid", verificationMermaid(diagram), "```"]
+      : []),
+    ...userStories.map(storySection),
     ...(rules.length ? [] : ["\n業務ルールは未登録です。"]),
     ...rules.flatMap((r) => [
       `\n## 業務ルール: ${md(r.statement)}`,
@@ -1107,6 +1354,19 @@ const verificationMarkdown = (doc) => {
     ]),
     ...(unassigned.length
       ? ["\n## 業務ルールが未定の検証候補", ...candidateBlock(unassigned)]
+      : []),
+    ...(findings.isolated.length || findings.duplicates.length
+      ? [
+          "\n## 孤立と重複の疑い",
+          "導出した注記です。孤立や重複の疑いだけでは、統合や削除の根拠になりません。",
+          ...findings.isolated.map(
+            (t) => `- 孤立した既存テスト: ${md(t.title)}（${md(t.id)}）`
+          ),
+          ...findings.duplicates.map(
+            (d) =>
+              `- 重複の疑い: ${d.tests.map((t) => `${md(t.title)}（${md(t.id)}）`).join("、")}（業務ルール: ${md(d.rule)} / ${BOUNDARIES[d.boundary]} / ${METHODS[d.method]}）`
+          ),
+        ]
       : []),
     "\n## 未確認事項",
     ...verificationCandidates

@@ -32,6 +32,9 @@ import {
   RESULT_SCOPE_LABEL,
   elementName,
   retiredLabel,
+  verificationGraph,
+  decisionCard,
+  cardLines,
   verificationOf,
   validateDocument,
   signature,
@@ -137,20 +140,26 @@ const load = (seed) => {
     };
   }
 };
+const OriginBadge = ({ origin }) => (
+  <span className={`origin-badge origin-${origin}`}>{ORIGINS[origin]}</span>
+);
 const Evidence = ({ evidence }) =>
   evidence.length ? (
-    <ul className="evidence">
-      {evidence.map((ref, i) => (
-        <li key={`${ref.path}-${i}`}>
-          <code>
-            {ref.path}
-            {ref.line ? `:${ref.line}` : ""}
-          </code>
-          <span>{ref.symbol}</span>
-          <small>参照版 {ref.revision}</small>
-        </li>
-      ))}
-    </ul>
+    <details className="evidence-fold">
+      <summary>根拠を見る（{evidence.length}件）</summary>
+      <ul className="evidence">
+        {evidence.map((ref, i) => (
+          <li key={`${ref.path}-${i}`}>
+            <code>
+              {ref.path}
+              {ref.line ? `:${ref.line}` : ""}
+            </code>
+            <span>{ref.symbol}</span>
+            <small>参照版 {ref.revision}</small>
+          </li>
+        ))}
+      </ul>
+    </details>
   ) : (
     <p className="muted">コードの根拠は未登録です。</p>
   );
@@ -227,9 +236,113 @@ const candidateLines = (c, testById) => [
     (id) => `対象の既存テスト: ${testById.get(id)?.title ?? id}`
   ),
 ];
+const LANE_HEADINGS = {
+  rule: "業務ルール",
+  story: "ストーリー",
+  unclassified: "未分類",
+  work: "既存テスト・検証候補",
+};
+const RelationNode = ({ data }) => (
+  <div className={`relation-node ${data.kind}`}>
+    <Handle type="target" position={Position.Left} isConnectable={false} />
+    {data.heading ? (
+      <strong className="lane-heading">{data.label}</strong>
+    ) : (
+      <button
+        aria-pressed={data.active}
+        className={data.active ? "active" : ""}
+        onClick={data.onSelect}
+      >
+        {data.label}
+      </button>
+    )}
+    <Handle type="source" position={Position.Right} isConnectable={false} />
+  </div>
+);
+const relationNodeTypes = { relation: RelationNode };
+// Read-only; selecting an element focuses its record id, like the list below.
+const VerificationDiagram = ({ doc, focus, setFocus }) => {
+  const graph = verificationGraph(doc);
+  if (graph.nodes.length === 0) {
+    return null;
+  }
+  const lanes = [...new Set(graph.nodes.map((n) => n.lane))];
+  const heading = (lane) => ({
+    data: { heading: true, kind: "heading", label: LANE_HEADINGS[lane] },
+    draggable: false,
+    id: `lane:${lane}`,
+    position: {
+      x: graph.nodes.find((n) => n.lane === lane).x,
+      y: -50,
+    },
+    selectable: false,
+    type: "relation",
+  });
+  return (
+    <section aria-label="検証の関係図" className="relation-diagram">
+      <h3>検証の関係図</h3>
+      <ReactFlow
+        edges={graph.edges.map((e) => ({
+          ...e,
+          markerEnd: { type: MarkerType.ArrowClosed },
+          style: { stroke: "#50676b", strokeWidth: 1.4 },
+        }))}
+        elementsSelectable={false}
+        fitView
+        maxZoom={1.5}
+        minZoom={0.15}
+        nodes={[
+          ...lanes.map(heading),
+          ...graph.nodes.map((n) => ({
+            data: {
+              active: focus === n.itemId,
+              kind: `${n.kind} ${n.note ? "flagged" : ""}`,
+              label: n.label,
+              onSelect: () => setFocus(n.itemId),
+            },
+            draggable: false,
+            focusable: false,
+            id: n.id,
+            position: { x: n.x, y: n.y },
+            type: "relation",
+          })),
+        ]}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        nodesFocusable={false}
+        nodeTypes={relationNodeTypes}
+        edgesFocusable={false}
+      >
+        <FitOnResize />
+        <Background gap={24} color="#d2dddd" />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+    </section>
+  );
+};
+// Opens from a diagram element that is a verification candidate; answers go through the comment box.
+const DecisionCard = ({ doc, focus, setFocus }) => {
+  const card = focus && decisionCard(doc, focus);
+  if (!card) {
+    return null;
+  }
+  const title = verificationOf(doc).verificationCandidates.find(
+    (c) => c.id === focus
+  ).title;
+  return (
+    <section aria-label="判断カード" className="decision-card">
+      <h3>判断カード: {title}</h3>
+      {cardLines(card).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      <button onClick={() => setFocus(null)}>カードを閉じる</button>
+    </section>
+  );
+};
 // Read-only: corrections arrive as comments and the agent regenerates records.
 const VerificationPanel = ({ doc, focus, setFocus, children }) => {
-  const { existingTests, rules, verificationCandidates } = verificationOf(doc);
+  const { existingTests, rules, userStories, verificationCandidates } =
+    verificationOf(doc);
   const testById = new Map(existingTests.map((t) => [t.id, t]));
   const candidate = (c) => (
     <Record
@@ -293,6 +406,29 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
           根拠（コードで確認・合意・推測・改善案）と検証結果（読んだのみ・未実行・実行結果・形式モデルの結果）は別の区分です。テストを読んだことは実行や合格を意味しません。
           {EXAMPLES_AND_PROPERTIES_NOTE}
         </p>
+        <VerificationDiagram doc={doc} focus={focus} setFocus={setFocus} />
+        <DecisionCard doc={doc} focus={focus} setFocus={setFocus} />
+        {userStories.length > 0 && (
+          <section aria-label="ユーザーストーリー">
+            <h3>ユーザーストーリー（{userStories.length}）</h3>
+            {userStories.map((story) => (
+              <Record
+                key={story.id}
+                heading={`ユーザーストーリー: ${story.title}`}
+                lines={[
+                  `${story.actor}が、${story.want}。理由: ${story.benefit}`,
+                  `${names[story.model]} · ${ORIGINS[story.origin]}`,
+                  `守る業務ルール: ${story.rules
+                    .map((id) => rules.find((r) => r.id === id)?.statement ?? id)
+                    .join("、")}`,
+                ]}
+                evidence={story.evidence}
+                label="このユーザーストーリーに指摘"
+                onComment={() => setFocus(story.id)}
+              />
+            ))}
+          </section>
+        )}
         {rules.length === 0 && (
           <p className="muted">業務ルールは未登録です。</p>
         )}
@@ -313,7 +449,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
                 {RULE_KINDS[rule.kind]}: {rule.statement}
               </summary>
               <p className="provenance">
-                {names[rule.model]} · {ORIGINS[rule.origin]}{" "}
+                {names[rule.model]} · <OriginBadge origin={rule.origin} />{" "}
                 <small>{rule.id}</small>
               </p>
               <p>
@@ -421,7 +557,7 @@ const Inspector = ({
     {selected && (
       <div key={`${view}-${selected.id}`}>
         <p className="provenance">
-          {ORIGINS[selected.data.origin]} <small>{selected.id}</small>
+          <OriginBadge origin={selected.data.origin} /> <small>{selected.id}</small>
         </p>
         <label>
           {selection.entity === "node" ? "名称" : "条件ラベル"}
