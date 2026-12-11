@@ -22,7 +22,7 @@ import {
   RS_PATH,
 } from "./fixtures/checkout-flow.mjs";
 
-test("モデルを受け取り、壊れた接続・重複ID・根拠のない確認済み事実を拒否する", () => {
+test("モデルを受け取り、壊れた接続・重複ID・根拠のない事実を拒否する", () => {
   assert.equal(validateDocument(example()).title, "架空の依頼業務");
   const broken = example();
   broken.models.proposed.edges[0].target = "missing";
@@ -102,6 +102,17 @@ test("文書の各項目の形式を検査し、境界の1つ手前は受け付�
       (d) => d.scenarios.push(scenario({ given: [] })),
       (d) => d.scenarios.push(scenario({ given: ["依頼が届いた"] })),
       /シナリオの前提・操作・結果が必要です/u,
+    ],
+    [
+      (d) => d.scenarios.push(scenario({ status: "confirmed" })),
+      (d) =>
+        d.scenarios.push(
+          scenario({
+            evidence: [{ path: "src/a.ts", revision: "a".repeat(40), symbol: "accept" }],
+            status: "confirmed",
+          })
+        ),
+      /根拠付きシナリオには根拠が必要です/u,
     ],
     [
       (d) => d.changes.push(change("done")),

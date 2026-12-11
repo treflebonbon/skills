@@ -292,7 +292,7 @@ const validateScenario = (scenario) => {
   evidence(scenario.evidence);
   need(
     scenario.status !== "confirmed" || scenario.evidence.length > 0,
-    "確認済みシナリオには根拠が必要です"
+    "根拠付きシナリオには根拠が必要です"
   );
 };
 
@@ -1077,7 +1077,7 @@ const resultText = (result) =>
   ].join("\n");
 export const EXAMPLES_AND_PROPERTIES_NOTE =
   "代表例は人と合意するための例で、性質はプロパティベーステストで確かめる業務ルールの言い換えです。どちらも実行や合格を意味せず、業務上の合意がない性質は未合意として示します。";
-export const SCENARIO_STATUS = { confirmed: "確認済み", draft: "草案" };
+export const SCENARIO_STATUS = { confirmed: "根拠付き", draft: "草案" };
 export const methodLines = (item) =>
   item.method ? [`検証手法: ${METHODS[item.method]}`] : [];
 // Only a business agreement makes a property agreed; a property read from code is not.
