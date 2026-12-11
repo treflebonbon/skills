@@ -204,6 +204,7 @@ jobs:
       - name: Node suite
         run: npm --prefix skills/domain-modeling-studio test
       - name: browser workflow
+        timeout-minutes: 5
         run: npm --prefix skills/domain-modeling-studio run test:browser
 
   ui-grill-with-docs:

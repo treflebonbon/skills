@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runBrowserTest } from "./run-browser-test.mjs";
+
 const { join } = path;
 const root = fileURLToPath(new URL("../", import.meta.url));
 const run = (command, args, options = {}) =>
@@ -34,7 +36,12 @@ if (!playwright) {
   playwright = join(dir, "node_modules/playwright/index.mjs");
 }
 for (const test of ["tests/browser.mjs", "tests/browser-real-content.mjs"]) {
-  run(process.execPath, [join(root, test)], {
-    env: { ...process.env, STUDIO_PLAYWRIGHT_MODULE: playwright },
-  });
+  try {
+    runBrowserTest(join(root, test), {
+      env: { ...process.env, STUDIO_PLAYWRIGHT_MODULE: playwright },
+    });
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
 }
