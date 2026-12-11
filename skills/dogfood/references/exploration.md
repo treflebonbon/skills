@@ -22,7 +22,7 @@ Product-specific procedures are added here only after they are verified. Claude 
 
 ## Evidence
 
-Per visited page, collect into the existing evidence root:
+Per visited page, collect into `explore/` under the evidence root (`explore/NN-<slug>.png`, `explore/console.log`, `explore/urls.txt`) and list each file under `Collected evidence` in `report.md`:
 
 - Screenshot
 - Console errors
