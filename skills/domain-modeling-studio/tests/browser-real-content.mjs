@@ -13,13 +13,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildRealContentDocument } from "./fixtures/real-content.mjs";
 
+// Progress lines name the last step reached, so a hung run in CI shows where it stopped.
+const step = (name) => console.log(`[${new Date().toISOString()}] step: ${name}`);
+
 const { join } = path;
 
 const { chromium } = await import(
   process.env.STUDIO_PLAYWRIGHT_MODULE || "playwright"
 );
+step("playwright loaded");
 const dir = await mkdtemp(join(tmpdir(), "domain-studio-real-content-"));
 const { document: doc } = await buildRealContentDocument();
+step("real content document built");
 const tsModuleId = doc.models.proposed.nodes.find(
   (n) => n.data.kind === "MODULE" && n.data.label.endsWith(".ts.fixture")
 ).id;
@@ -27,17 +32,23 @@ const tsModuleId = doc.models.proposed.nodes.find(
 const input = join(dir, "model.json");
 const output = join(dir, "studio.html");
 await writeFile(input, JSON.stringify(doc));
-execFileSync(process.execPath, [
-  fileURLToPath(new URL("../scripts/render.mjs", import.meta.url)),
-  input,
-  output,
-]);
+execFileSync(
+  process.execPath,
+  [
+    fileURLToPath(new URL("../scripts/render.mjs", import.meta.url)),
+    input,
+    output,
+  ],
+  { timeout: 60_000 }
+);
+step("studio rendered");
 const browser = await chromium.launch({
   headless: true,
   ...(process.env.STUDIO_CHROMIUM
     ? { executablePath: process.env.STUDIO_CHROMIUM }
     : {}),
 });
+step("chromium launched");
 try {
   const context = await browser.newContext({
     offline: true,
@@ -52,7 +63,9 @@ try {
       remote.push(r.url());
     }
   });
+  step("opening studio");
   await page.goto(pathToFileURL(output).href);
+  step("studio opened, architecture layer");
 
   await page
     .getByRole("button", { exact: true, name: "アーキテクチャ" })
@@ -101,6 +114,7 @@ try {
   );
   await page.locator('.react-flow__node[data-id="checkout-flow"]').waitFor();
 
+  step("function-flow layer");
   // Verification: a function-flow node leads to its business rule, whose
   // existing test and candidates are readable without a single extra click.
   await page.getByRole("button", { exact: true, name: "関数フロー" }).click();
@@ -109,6 +123,7 @@ try {
     .selectOption("node:ts-recovery");
   // Inspector: evidence is folded by default, the origin is a text badge,
   // and the fold opens from the keyboard with the same content.
+  step("inspector");
   const inspector = page.getByLabel("根拠と指摘", { exact: true });
   const fold = inspector.locator("details.evidence-fold").first();
   assert.equal(await fold.getAttribute("open"), null);
@@ -243,6 +258,7 @@ try {
     await formula.getByLabel("性質の根拠", { exact: true }).locator("li").count(),
     1
   );
+  step("verification tab");
   const verificationText = await page
     .getByLabel("業務ルールと検証", { exact: true })
     .innerText();
@@ -298,6 +314,7 @@ try {
   await rejected
     .getByRole("button", { exact: true, name: "この検証候補に指摘" })
     .click();
+  step("review comments");
   await page.getByLabel("指摘を入力").fill("予約の再試行があるならQuintを検討し直す");
   await page.getByRole("button", { exact: true, name: "指摘を追加" }).click();
   const confirmedRule = page.locator('[data-rule="rule-confirmed"]');
@@ -358,11 +375,14 @@ try {
     .getByRole("button", { exact: true, name: "verification.mdを保存" })
     .waitFor();
 
+  step("final assertions");
   assert.deepEqual(errors, []);
   assert.deepEqual(remote, []);
   console.log(
     `PASS real-content drilldown (architecture -> function-flow -> business-flow); evidence: ${dir}`
   );
+  step("closing browser");
 } finally {
   await browser.close();
+  step("browser closed");
 }
