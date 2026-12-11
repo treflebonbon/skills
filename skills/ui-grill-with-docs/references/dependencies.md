@@ -6,7 +6,7 @@
 
 sheet の生成には Bun 1.4.4 以上が必要です。package の `lib/bun/run` が検査し、導入済みの Bun で `scripts/sheet.ts` を実行します。Python と追加 install は不要です。
 
-生成した sheet を browser で開くときは、runtime が提供する内部 browser を先に使い、使えなければ別途導入した `playwright-cli`、どちらも使えなければ file link だけを渡します。確認済みの内部 browser は Orca の browser CLI（`orca-cli` skill）だけです。Claude Desktop と ChatGPT Desktop の内部 browser は、実環境で確認できるまで手順を持ちません。単体で動作する HTML を作成し、file link を利用者に渡すだけなら、どの browser も不要です。browser 表示ができない場合は、file link を示して、sheet から回答を貼り付けられることを説明してください。
+生成した sheet を browser で開くときは、runtime が提供する内部 browser を先に使い、使えなければ別途導入した `playwright-cli`、どちらも使えなければ file link だけを渡します。実機で開く手順を確認した内部 browser は Orca の browser CLI（`orca-cli` skill）だけです。Claude Desktop と ChatGPT Desktop の内部 browser は、実環境で確認できるまで手順を持ちません。単体で動作する HTML を作成し、file link を利用者に渡すだけなら、どの browser も不要です。browser 表示ができない場合は、file link を示して、sheet から回答を貼り付けられることを説明してください。
 
 図の TikZ 変換だけが `lualatex`（`luatexja` と日本語フォントを含む TeX Live）と `pdftocairo`（poppler）を使います。どちらも任意で、なければ変換スクリプトが終了コード 2 を返し、手書き SVG で描きます。TeX は OS の公式配布方法で導入します。この package は導入しません。
 
