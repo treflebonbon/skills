@@ -12,14 +12,14 @@ One rule governs every node and edge: `origin: code` only when a source line you
 | Executed operator node: `STAGE`, `FAILURE_HANDLER`, `RECOVERY` | `code` | The operator's line |
 | `BYPASS` that is an executed non-recovering arm (`other => Err(other)`), reachable or not | `code` | The arm's line. Note unreachability in `unresolved`, add no scenario, hold any candidate |
 | `BYPASS` with no dispatching line (an unmatched `catchTag`) | `inference` | None |
-| `OUTSIDE_TYPED_ERROR` (`panic`, `expect`, `throw`, or a `catch` in code with no typed-error channel) | `code` | The line that panics or throws; for a `catch`, the `catch` line and the lines of its block, with a swallowed failure said in the label. The node is itself a path end |
+| `OUTSIDE_TYPED_ERROR` (`panic`, `expect`, `throw`, or a `catch` in code with no typed-error channel) | `code` | The line that panics or throws; for a `catch`, the `catch` line and the lines of its block, with a swallowed failure said in the label. The node is a path end unless execution continues after it (a swallowed `catch` followed by `notify()`): then draw an edge from it to the next statement, `code` with that statement's line |
 | Guard `if` in code with no typed-error channel that continues on the success side | `STAGE`, `code` | The `if` line. Its throwing branch is `OUTSIDE_TYPED_ERROR` |
 | `TERMINATION` restating an executed `return` or `Err(...)` | `code` | That line |
 | `TERMINATION` that only marks the end of a modeled path, a function exit with no `return`/`Err` on its exit line, or the target of a `?` | `inference` | None |
 | Success-return `STAGE` | `code` only when its own executed `return`/`Ok(...)` line exists | That line. Otherwise (callee without a body, an `Ok` that is another node's outcome such as a recovery arm's `Ok(0)`, or several arms) `inference` with none |
 | Edge dispatched by a source line with both endpoints `code` (successive `yield*` in one body; a failing stage into a `catchTag` `RECOVERY`; an `if`, `try` or plain sequence joining two statements, including an implicit `else` or fall-through) | `code` | The later statement's line, or the branch line (the `if` for an implicit `else`) |
 | Edge into or out of an `inference` node, or one that follows only from combinator semantics (success skipping a `RECOVERY` node) | `inference` | None |
-| `TERMINATION` after a `RECOVERY` or `FAILURE_HANDLER`, or after a call stage that stands in for a callee's success return | `inference` | None |
+| `TERMINATION` after a `RECOVERY` or `FAILURE_HANDLER`, or after a call stage that stands in for a callee's success return | `inference`, unless the termination restates an executed `return`/`Err(...)` line: that line takes precedence and makes it `code` | None, or that line |
 | Edge crossing a function boundary into the caller's handler (a `TERMINATION` or `BYPASS` into `.expect`) | `inference` | None, unless one line is named as the dispatcher. A `TERMINATION` may have such an outgoing edge; a `BYPASS` goes to the handler directly, with no `TERMINATION` before it |
 | Edge out of a node that joins several `Ok` outcomes (a trunk) | `inference` | None. The incoming edges are `inference` too, because the join node is |
 | `?` early-return edge | `inference` | None. Put the `?` line in the edge's label text, never in an evidence array |
