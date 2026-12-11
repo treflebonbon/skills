@@ -34,7 +34,7 @@
 }
 ```
 
-- 機能の必須項目は `name` と `flow`（1 件以上）。`availability` を含め他は省略でき、`operations`・`conditions`・`exceptions`・`constraints`・`actions` は空配列でもよい。提供状況が `unknown` / `proposed` の機能の `flow` には、コードが行うことだけを書き、提供済みとは書かない。
+- 機能の必須項目は `name`・`purpose`（空でない文字列）・`flow`（1 件以上）。`availability` を含め他は省略でき、`operations`・`conditions`・`exceptions`・`constraints`・`actions` は空配列でもよい。提供状況が `unknown` / `proposed` の機能の `flow` には、コードが行うことだけを書き、提供済みとは書かない。
 - コードが無い `proposed` 機能の `flow` は、計画中であることだけを書き、`inferred` の根拠（`note` のみ。`commit`・`path` は不要）を引く。無関係なコードを根拠にしない。
 - `confirmedOn` は、その版を調査した日付。
 - 引用されない `unverified` の根拠は、モデルから落とす。`approved-decision` の根拠は `note` だけでよい（ADR 番号を書いてよい。`public` では根拠ごと出力に渡らない）。
