@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.6](https://github.com/treflebonbon/skills/compare/v0.4.5...v0.4.6) (2026-12-12)
+
+
+### Features
+
+* **dogfood:** add --explore path using the internal browser ([#171](https://github.com/treflebonbon/skills/issues/171)) ([67751ce](https://github.com/treflebonbon/skills/commit/67751ce0c5d9489e9521488fd42c4a69f52ac7a6))
+* **domain-modeling-studio:** reduce cognitive load with user stories and a verification graph ([#178](https://github.com/treflebonbon/skills/issues/178)) ([d689945](https://github.com/treflebonbon/skills/commit/d689945d4c9f187d40b9e8b039e4a18ea5234850))
+* **ui-grill-with-docs:** question cards with background, consequences, figures, and internal-browser-first opening ([#180](https://github.com/treflebonbon/skills/issues/180)) ([55a56c6](https://github.com/treflebonbon/skills/commit/55a56c6437e23866a52eab53dc1e5b71cc5c194f))
+
+
+### Bug Fixes
+
+* **dogfood:** tighten the explore path after empirical prompt tuning ([#181](https://github.com/treflebonbon/skills/issues/181)) ([34ab307](https://github.com/treflebonbon/skills/commit/34ab30770d5aac44ef2e51321defbcdd8f015114))
+* **domain-modeling-studio:** replace the 確認済み scenario status label ([#197](https://github.com/treflebonbon/skills/issues/197)) ([94d817e](https://github.com/treflebonbon/skills/commit/94d817ec422d3b177a0b679a1cfaa57ec2d0137b))
+* **ui-grill-with-docs:** add derivation rules and worked examples ([#187](https://github.com/treflebonbon/skills/issues/187)) ([d667304](https://github.com/treflebonbon/skills/commit/d6673046d563665b03dbe84feb35a2b54e704f31))
+* **ui-grill-with-docs:** make the lualatex isolation work with real TeX ([#191](https://github.com/treflebonbon/skills/issues/191)) ([16a1312](https://github.com/treflebonbon/skills/commit/16a13129f4e245d0a659dda7e8dced8ec1e66321))
+* **ui-grill-with-docs:** match the Orca internal browser steps to a live check ([#194](https://github.com/treflebonbon/skills/issues/194)) ([4981c05](https://github.com/treflebonbon/skills/commit/4981c05108bc47deab0a1fcc92f7a49784b61fce))
+* **ui-grill-with-docs:** name the decision rules for checks and fallbacks ([#193](https://github.com/treflebonbon/skills/issues/193)) ([8d1a9d0](https://github.com/treflebonbon/skills/commit/8d1a9d06225377fa17890807385c8140ea5b2eb2))
+* **ui-grill-with-docs:** report every missing TeX tool at once ([#188](https://github.com/treflebonbon/skills/issues/188)) ([aa987c1](https://github.com/treflebonbon/skills/commit/aa987c1e4c600df56ed48c1e690db3af6ee5217c))
+* **ui-grill-with-docs:** state mode, paths, and browser defaults explicitly ([#182](https://github.com/treflebonbon/skills/issues/182)) ([3b2e8dc](https://github.com/treflebonbon/skills/commit/3b2e8dc7a4f9a9967d5dad5965f3d1f43af09bf6))
+
 ## [0.4.5](https://github.com/treflebonbon/skills/compare/v0.4.4...v0.4.5) (2026-12-05)
 
 
