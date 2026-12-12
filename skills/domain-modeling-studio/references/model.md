@@ -64,7 +64,7 @@ Edge: `{ "id": "e1", "source": "request", "target": "accepted", "label": "期限
 
 Comment: `{ "id": "c1", "target": { "view": "proposed", "id": "request" }, "text": "再発行時は旧依頼が失効する" }`. `view` is `current`, `proposed`, `verification` (a rule, existing test or verification candidate ID), or `whole`; `whole` omits `id`. Preserve the view on comments even when both models share a node ID.
 
-Retired record: `{ "view": "proposed", "entity": "node", "item": <complete removed node> }`; use `entity: "edge"` for edges, and `view: "verification"` with `entity` `rule`, `existingTest` or `verificationCandidate` for a removed verification record. Keep associated comments. Restoring through Undo restores the document snapshot.
+Retired record: `{ "view": "proposed", "entity": "node", "item": <complete removed node> }`; use `entity: "edge"` for edges, and `view: "verification"` with `entity` `rule`, `existingTest` or `verificationCandidate` for a removed verification record. Keep associated comments. Retire only what a revision already handed to the human contained; a first revision's `proposed` simply omits what the change removes. Restoring through Undo restores the document snapshot.
 
 Glossary entry: `{ "term": "依頼", "definition": "業務上の意味", "status": "draft", "evidence": [] }`. `confirmed` means the vocabulary has been agreed or comes from the existing authoritative glossary; it does not mean proposed behavior already exists in code.
 
