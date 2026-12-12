@@ -13,7 +13,7 @@
     { "id": "E4", "kind": "inferred", "note": "画面の文言から推測した挙動" },
     { "id": "E5", "kind": "unverified" },
     { "id": "E6", "kind": "code-verified", "commit": "89abcdef0123456789abcdef0123456789abcdef", "path": "src/loan/extend.ts", "symbol": "extendLoan" },
-    { "id": "E7", "kind": "approved-decision", "note": "総務部の承認済み方針（延長は 1 回まで）" }
+    { "id": "E7", "kind": "approved-decision", "note": "総務部の承認済み方針（延長回数の扱い）" }
   ],
   "glossary": [
     { "term": "貸出担当者", "meaning": "備品の受け渡しと状態の確認を担当する総務部門の担当者。" },
