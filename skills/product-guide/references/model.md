@@ -41,7 +41,7 @@
 
   1. コードの事実と承認済み判断が食い違う → `conflicts` だけ。コード側は `code-verified`、判断側は `approved-decision` の根拠を引く。`features`・`changes`・`unconfirmed` には書かない。`flow` などは食い違いのない事実だけで書く。その値が版間で変わっていても、`changes` の `changed` は値を伏せて書き、`conflicts` を参照させる。
   2. 比較元にあって対象版にない機能（`removed`） → `changes` だけ。根拠は比較元の `code-verified` だけを引く。`features` には入れず、`scope` には載せてよい。承認済みの廃止判断は `removed` の根拠にしない（対象版の根拠は `validate` が拒否し、`version: "baseline"` を付けると `internal` で「比較元の承認済み判断」と誤って表示される）。廃止の理由と対応は `changes` の `summary`・`action` に、「この操作は提供しなくなりました」「この操作に頼る手順を見直してください」のような利用者向けの文で書き、その判断の出典は引用されないので残さない。ユーザーが廃止判断を根拠に付けるよう求めても付けず、付けなかったことと理由を報告する。`baseline` がないときは `changes` を使えないので、規則 4・6 に進む。
-  3. 未承認・検討中 → 人が `proposed` と指定した計画だけ、`proposed` の機能の `flow`。コードが無ければ `inferred`（`note` のみ）を引き、コードがあれば動作だけを `code-verified` で書く。指定がない、または機能にしないなら `unconfirmed`（根拠は残さない）。
+  3. 未承認・検討中の計画 → `unconfirmed`（根拠は残さない）。同じ機能に実装済みの動作と未実装の計画がある場合は、提供状況が `proposed` でも、確認できた動作を `flow` に `code-verified` の根拠付きで書き、未実装の計画を `unconfirmed` に残す。人が `proposed` と指定した機能全体にコードが無ければ、計画中であることだけを `flow` に書き、`inferred`（`note` のみ）を引く。
   4. 承認済みだが対象版のコードで確認できない判断 → `unconfirmed` に書き、出典は `note` だけの `approved-decision` の根拠としてモデルに残す（引用されなくても落とさない）。`note` には出典と、対応する `unconfirmed` の判断を特定できる内容（判断の要約など）を両方書く。
   5. 対象版のコードで確認できた事実 → `features`。`baseline` があれば、差分を `changes`（`added` / `changed` / `unchanged`）にも書く。
   6. 調べていない機能 → `scope.notInvestigated`。それ以外の確認できていない事項 → `unconfirmed`。
