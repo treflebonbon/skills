@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 ## 手順
 
-1. 対象の Git 参照をコミット ID（40 桁）へ解決する。CLI は解決しない。ブランチ名のままモデルへ入れない。
+1. 対象の Git 参照を `git rev-parse <ref>^{commit}` でコミット ID（40 桁）へ解決する。CLI は解決しない。ブランチ名のままモデルへ入れない。
 2. 対象版のコードと、承認済みの用語・仕様・ADR を調べ、[モデル仕様](references/model.md)の JSON を書く。モデルは session 所有の scratch に置く。
 3. 各主張に根拠を付ける。根拠区分は `code-verified`（対象版のコードで確認した事実）、`approved-decision`（承認済みの業務判断）、`inferred`、`unverified`。コードの事実と業務判断が食い違うときは `conflicts` に両方の主張を残す。どちらかへ寄せない。 利用者から訂正を受けたら、コードの事実確認と業務判断を分けて反映する。承認されていない判断を `approved-decision` へ自動で格上げしない。
 4. 提供状況（`available` / `in-development` / `proposed` / `unknown`）は人から指定された値だけを書く。コミットから推定しない。未指定は `unknown`。`proposed` は現行機能と別枠に出る。`proposed` の機能を `summary` など自由記述で現行のものとして書かない（検査できない）。比較の `changes` には、`proposed` の機能を `removed` 以外で載せられない。
@@ -18,6 +18,7 @@ disable-model-invocation: true
 6. 調査中に見つけたコードと承認済み判断の食い違いは、ユーザーが触れていない機能でも `conflicts` に記録する（機能の追加は不要）。
 7. 比較で baseline にも `collect-evidence` を使うときは、baseline 側の ID を `BG1`… に付け替え、各根拠に `"version": "baseline"` を足してから結合する。
 8. `validate` で検証し、`generate` で出力する。
+9. 最終報告に次を書く: 記録した `conflicts`（値は伏せず、両方の主張）、`unconfirmed` に回した項目、断った依頼とその理由。
 
 ```bash
 skill_dir="<読み込んだ SKILL.md の絶対パスの親 directory>"
