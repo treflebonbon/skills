@@ -218,7 +218,7 @@ raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#�
   2. 図の折返しが英数字の語を途中で割った（`Conventional` が `Con` と `ventional` になる）。語ごと次の行へ送るようにした。
 - `SKILL.md` の修正: 他の言語に加えて、workflow・設定ファイル・文書の根拠も手で記録すること、`collect-evidence` がテストの名前を集めないことを足した。
 - 未確認（正直な記録）: Windows 側の Chrome に入っているフォントの一覧は取得しておらず、フォントの差し替えは CSS の指定による（実際に描画されたフォントの特定は未実施）。実際のブラウザのズーム操作、実際の印刷ダイアログ、Safari・Firefox・実機、スクリーンリーダー、コントラスト比の計測、日本語フォントが全くない環境は未確認。スクリーンショットは一部の幅と図だけを目視した（全 41 枚のうち、目視したのは 1280 幅の全体・各図・ダークモードの判断図・320 幅の機能の節・200% ズームの先頭）。
-- **依頼者による通読は未実施（依頼者の確認待ち）**。通読する出力は、図の折返しの修正（`09fb29b`）と、PR #239 のレビュー対応を含む生成器で、既存のモデルから作り直したもの。依頼者は、この PR のブランチを checkout し、次のコマンドで自分で作り直せる（`<出力>` は空の directory）。
+- **依頼者による通読は未実施（依頼者の確認待ち）**。通読する出力は、PR #239 のブランチ先頭 `c2e14b89144c67e3d4f279f3049a1a12d764c46a`（短縮形 `c2e14b8`）の生成器で、既存のモデルから作り直したもの（図の折返しの修正 `09fb29b` とレビュー対応を含む）。依頼者は、この PR のブランチを checkout し、次のコマンドで自分で作り直せる（`<出力>` は空の directory）。
 
 ```sh
 G="lib/bun/run run skills/product-guide/scripts/product-guide.ts"
@@ -231,14 +231,36 @@ $G generate $M/model-vs.json --audience internal --out <出力>
 $G generate $M/model-vs.json --audience public --out <出力>
 ```
 
-出力は `<出力>/50a6206a021ac7fb5b4a074435a9fe6ce89a825a-internal/index.html` と `…-public/index.html`（比較版は `…-vs-39e9d51afb30b99a16b3315230c7443569f50dea-internal` と `…-public`）に出る。作成者の手元には同じ出力を `$HOME/product-guide-acceptance-230/out-r2/` に置いてあるが、これは便宜上の複製にすぎず、依頼者が読む正本は上のコマンドで作り直した出力である。モデルの対象版は `50a6206` のままで、生成器だけが新しい（作り直しの親は `e727dde`）。旧い出力 `out/` と `out-before-wrapfix/` は通読の対象外で、そのまま残す（CLI は既存の出力先を上書きしない）。上の幅・ズーム・印刷・フォントの確認は、旧い出力 `out/` に対する記録で、`out-r2/` では再実施していない。
+出力は `<出力>/50a6206a021ac7fb5b4a074435a9fe6ce89a825a-internal/index.html` と `…-public/index.html`（比較版は `…-vs-39e9d51afb30b99a16b3315230c7443569f50dea-internal` と `…-public`）に出る。作成者の手元には同じ出力を `$HOME/product-guide-acceptance-230/out-r3/`（`c2e14b8` から生成）に置いてあり、次の「2026-12-16 の実施記録」のブラウザ確認はこの出力に対するものだが、これは便宜上の複製にすぎず、依頼者が読む正本は上のコマンドで作り直した出力である。モデルの対象版は `50a6206` のままで、生成器だけが新しい。旧い出力 `out/`、`out-r2/`、`out-before-wrapfix/` は、この生成器より前のもので、通読の対象外（`out/` と `out-r2/` は置き換え済み）。そのまま残す（CLI は既存の出力先を上書きしない）。上の 2026-12-15 の幅・ズーム・印刷・フォントの確認は旧い出力 `out/` に対する記録で、`out-r3/` に対する再確認は次の記録にある。
 
-- 依頼者は、リリースの流れのガイド（`out-r2/` の `public`）を読んで、次の 5 問に答えられるかを下の形式で追記する。AI は代わりに記入しない。
+- 依頼者は、リリースの流れのガイド（`out-r3/` の `public`）を読んで、次の 5 問に答えられるかを下の形式で追記する。AI は代わりに記入しない。
   1. 自分への影響: 開発者として、リリースの流れのうち自分に関係することは何か。
   2. 必要な対応: PR を出すとき、版について自分がしておくことは何か。
   3. 通常の流れ: PR を出してから、リリースが公開されるまでの順序を言えるか。
   4. 例外: docs か chore だけの変更は、変更履歴と版にどう扱われるか。tag は、どの commit に付くか。
   5. 確認できていない事項: ガイドが確認できていないと示したことは何か。「分かっていること」と「分かっていないこと」を取り違えていないか。
+
+### 実施記録: 2026-12-16（#238、#230 の受入の再実施、Windows 側の headless Chrome）
+
+- 対象: 生成器 `c2e14b89144c67e3d4f279f3049a1a12d764c46a`（PR #239 のブランチ先頭）で、2026-12-15 の記録と同じモデル（`model.json`、`model-vs.json`）から作り直した `out-r3/`。`internal` と `public`、単独と比較版の 4 つの `index.html`。以前の `out/` と `out-r2/` は置き換え済みで、この記録の対象ではない。
+- 手段: `playwright-cli` の wrapper（Windows 側の HeadlessChrome 158）と Playwright の `run-code`。wrapper は `file:` を拒否するため、127.0.0.1 の一時 HTTP サーバーから配信し、終了時に停止した。スクリプトは 2026-12-15 のもの（幅・フォント・モード）を `out-r3/` 向けに書き換えて再利用した。スクリーンショットとログは repo の外 `$HOME/product-guide-acceptance-230/shots-r3/` に置いた。
+- 確認済み（4 つの出力すべて）:
+  - 外部通信: 127.0.0.1 以外の要求をすべて `abort` するルートを置き、要求は `index.html` の 1 件で外部 0 件（試行も 0 件）。読込み後に offline にしても、目次の移動と図 7 件の表示は変わらない。
+  - 幅 320・375・1280・1440 で、横スクロールなし。SVG の文字は viewBox と各ノードの枠に収まる（`getBBox` で計測、逸脱 0 件）。
+  - 200% ズーム相当: 640 CSS px の viewport と `deviceScaleFactor` 2 で、横スクロールなし、目次は本文の前（static）。
+  - ダークモード: 背景 `rgb(22, 22, 22)`、本文 `rgb(238, 238, 238)`、図の線も同色。目視で図が読める。
+  - 印刷: `print` メディアを**移動後に** emulate して測った（下の注記）。794px 幅で、`internal` の折りたたみ（38 件と 40 件）はすべて展開され、図 7 件は横にはみ出さず、スクロール領域もない。画面メディアでは図 2 件が領域からはみ出してスクロールになる。A4 の PDF も 4 件出力できた（`page.pdf`）。
+  - キーボード: 最初の Tab はスキップリンクで、Enter で `#main` へ移る。続く Tab は目次の順。図のスクロール領域 7 件はすべて `tabindex=0`、`role=region`、`aria-label` 付き。フォーカス枠は 3px。`internal` の「根拠を表示」は Enter で開き、Space で閉じる。
+  - 日本語フォント: 図の文字の `font-family` を CSS で差し替え（Noto Sans CJK JP・IPAPGothic・Meiryo・Yu Gothic・MS Gothic・Noto Serif CJK JP・WenQuanYi Zen Hei・`sans-serif`・`serif` と既定）、4 つの出力 × 320 幅と 1280 幅 × 10 構成の計 80 構成で、枠からの文字溢れ、viewBox 外、ラベルの重なり、横スクロールが 0 件。
+  - 実際に描画されたフォント（CDP の `CSS.getPlatformFontsForNode`）: 既定は Noto Sans JP（見出し・本文・図とも）。差し替えでは、Meiryo は Meiryo、Yu Gothic は Yu Gothic、MS Gothic は MS Gothic、`serif` は Yu Mincho Demibold で描画された。Noto Sans CJK JP・IPAPGothic・Noto Serif CJK JP・WenQuanYi Zen Hei と `sans-serif` は、この Windows には入っておらず、Meiryo へ落ちた。したがって上の 80 構成が実際に比べた書体は、Noto Sans JP・Meiryo・Yu Gothic・MS Gothic・Yu Mincho の 5 種で、他の差し替えは Meiryo の重複である。WSL 側の `fc-list` は Chrome のあるホストのフォントではないため使っていない。
+  - 回帰: 提案中の機能は別枠にあり、目次になく、巻末に「計画中です。実装はありません。」と回る。比較版は変更点が先頭にあり、食い違いのある機能（CI の自動検査）の対応は「必要な対応は確定していません」になる。`public` に比較元のコミット ID はない。320 幅で 4 つとも横スクロールなし。
+  - `public`: 根拠のバッジ、根拠の節、コミット ID、パス、シンボル、`<details>` が表示にも DOM にもない（`E\d+`、40 桁の ID、ファイルの拡張子、「根拠」で 0 件）。`internal` には根拠が折りたたみで残る。
+  - 追加した内容: 先頭に注意（「コードと業務判断の食い違いが 1 件あります。…」）があり、食い違いのある機能の「必要な対応」は保留の文言になる。`public` の巻末の「確認できていない事項」には、外れた主張が機能名付きで並ぶ。
+  - 実モデルに現れない 3 つの分岐（流れの印、巻末の「保留中・未確認」、範囲外の食い違い）は、`out-r3/` にはない。そこで、`model.json` を書き換えた補助モデル（`CI の自動検査` の流れの途中に推測の手順、推測の対応を足し、`scope: "out-of-scope"` の食い違いを 1 件足したもの。`validate` が通る）から、別の出力を作って確かめた（`shots-r3/var/`）。流れの途中に「ここに確認できていない手順があります。…」が出て、流れ図は出ず、巻末に「CI の自動検査: 必要な対応（保留中・未確認）」と外れた手順が並び、範囲外の食い違いは別の注意として出る。`public` と `internal`、320 幅と 1280 幅で、横スクロールと SVG の逸脱は 0 件。この補助モデルは受入の対象ではなく、`docs/verification-assets/` にも収めていない。
+- 前回の記録の訂正: 2026-12-15 の印刷の確認は、`emulateMedia({ media: 'print' })` のあとに `goto` していたため、Chrome がページ移動で `print` の emulation を外し、画面メディアのまま測っていた（今回、移動後に emulate すると `matchMedia('print')` が真になることと、移動後に偽へ戻ることを確認した）。前回の印刷の記録は信頼できない。今回の測定が正しい順序で、それを正とする。ダークモード（`colorScheme`）は移動後も保たれることを背景色で確認した。
+- 未確認（正直な記録）: 実際のブラウザのズーム操作は実施できていない。CDP には（ページのピンチ拡大の `Emulation.setPageScaleFactor` を除き）ブラウザのズームを変える手段がなく、`Browser.getWindowForTarget` も headless では使えなかった。代替は 640 CSS px の viewport と `deviceScaleFactor` 2 で、レイアウト幅は実ズームと同じだが、実ズームそのものではない。A4 の PDF は出力できたが、この環境に PDF のビューア・ラスタライザがなく、PDF を開いて目視していない（はみ出しの確認は `print` メディアの測定と、画面の測定による）。実際の印刷ダイアログ、Safari・Firefox・実機、スクリーンリーダー、コントラスト比の計測は未実施。Chrome は 1 種類（Windows、HeadlessChrome 158）だけ。コンソールのエラー 1 件は `/favicon.ico` の 404 で、ファイルを開いたときの通常の挙動。
+- 目視したスクリーンショット: `vs-public-320.png`、`var-public-1280.png`（補助モデル）、`single-internal-dark-1280.png`、`vs-internal-print.png`（画面メディアで撮ったもので、印刷の根拠にはしない）、`crop-vs-public-top-1280.png`、`crop-var-public-ci-320.png`、`crop-var-public-tail-320.png`、`crop-internal-diagram-1280.png`。全画面の画像は縮小されて文字が読めないため、確認は主に上の切り抜きとスクリプトの数値による。ほかの幅・版の画像と、印刷メディアの画像（`print-media-*.png`）は撮ったが目視していない。
+- 実施後の後始末: 一時 HTTP サーバー（2 つ）を停止し、managed の Chrome を CDP の `Browser.close` で閉じて、owner を `recover` で解放した。wrapper の `close` は、`libexec/playwright-cli-cdp-close.js` に実行権限がなく失敗する（2026-12-15 と同じ）。
 
 ## 非エンジニアのレビュー（人が実施・未完了）
 
