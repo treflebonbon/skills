@@ -255,7 +255,7 @@ test("必要な対応は手順の前に、例外は図の前に読める", () =>
   expect(actions).toBeGreaterThan(text.indexOf("請求書を経理へ提出する。"));
   expect(actions).toBeLessThan(steps);
   expect(exception).toBeGreaterThan(steps);
-  const diagram = text.indexOf("通常の流れの図");
+  const diagram = text.indexOf("<h4>流れ図</h4>");
   expect(diagram).toBeGreaterThan(exception);
   expect(diagram).toBeLessThan(text.indexOf("<figure"));
 });
@@ -483,7 +483,7 @@ test("図の読み上げ名は機能名と図の種類を含み、外形は描�
     const { r, text } = generate(m, "internal");
     expect(r.code).toBe(0);
     for (const [svg] of text.matchAll(/<svg [^>]*>[\s\S]*?<\/svg>/g)) {
-      expect(svg).toMatch(/<title id="dg\d+-title">.+の流れの図<\/title>/);
+      expect(svg).toMatch(/<title id="dg\d+-title">.+の流れ図<\/title>/);
       const [x, y, w, h] = svg
         .match(/viewBox="([^"]+)"/)![1]
         .split(" ")
@@ -507,7 +507,7 @@ test("図の読み上げ名は機能名と図の種類を含み、外形は描�
 test("入れ子の業務区分を持つ flow は ELK.js の SVG 図になり、文章説明も同じモデルに由来する", () => {
   const { r, text } = generate(nestedModel(), "internal");
   expect(r.code).toBe(0);
-  const start = text.indexOf("経費精算の流れの図");
+  const start = text.indexOf("経費精算の流れ図");
   const figure = text.slice(text.lastIndexOf("<figure", start), text.indexOf("</figure>", start));
   expect(figure).toContain("<svg");
   expect(figure).toContain('class="group"');
@@ -996,6 +996,18 @@ test("public: 固定の項目（audience・根拠区分など）は検査せず�
   expect(bad.r.err).not.toContain("kinds");
 });
 
+test("public: 固定の列挙値だけを走査から除き、同じ語を自由記述に書けば拒否する", () => {
+  const ev = [{ ...evidence[0], symbol: "added" }, ...evidence.slice(1), cmpEvidence[3]];
+  const c = { ...change("added", "一括申請", ["E1"]), summary: "一括申請を足します。" };
+  const ok = setup(cmp([c], { evidence: ev }));
+  expect(cli("generate", ok.file, "--audience", "public", "--out", ok.out).code).toBe(0);
+  const bad = setup(cmp([{ ...c, summary: "added を足します。" }], { evidence: ev }));
+  const r = cli("generate", bad.file, "--audience", "public", "--out", bad.out);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("出力.changes[0].summary: 登録済みの内部情報を含みます");
+  expect(r.err).not.toContain("出力.changes[0].status");
+});
+
 test("confirmedOn は形式だけでなく実在する日付として検証する", () => {
   const validate = (confirmedOn: string) =>
     cli(
@@ -1217,6 +1229,59 @@ test("文書規則: 空白を含む用語の直後の空白を表記ゆれと見
     ],
   });
   expect(cli("validate", setup(m).file).err).toBe("");
+});
+
+const proseModel = (text: string, term = "ファイル", extra: Record<string, unknown> = {}) =>
+  model({
+    writingRules: "1",
+    glossary: [{ term, meaning: "用語です。" }],
+    features: [{ name: "請求書の申請", purpose: "目的です。", flow: [{ text, evidence: ["E1"] }] }],
+    ...extra,
+  });
+const proseErr = (...a: Parameters<typeof proseModel>) =>
+  cli("validate", setup(proseModel(...a)).file);
+
+test("文書規則: 用語の直後の区切り記号（・ -）を表記ゆれと見なさない", () => {
+  for (const t of [
+    "ファイル・サーバーを選ぶ。",
+    "ファイル-サーバーを選ぶ。",
+    "ファイル_サーバーを選ぶ。",
+  ])
+    expect(proseErr(t).err, t).toBe("");
+  // 対比: 用語の途中の揺れは検出する。
+  expect(proseErr("フ・ァイルを選ぶ。").err).toContain("表記ゆれ");
+});
+
+test("文書規則: 長さの検査は操作名と用語集の語を取り除いてから数える", () => {
+  const term = "あ".repeat(30);
+  expect(proseErr(`${term}${"い".repeat(60)}。`, term).code).toBe(0);
+  expect(proseErr(`${term}${"い".repeat(61)}。`, term).code).toBe(1);
+});
+
+test("文書規則: 入れ子の括弧は対応を取って丸ごと除外する", () => {
+  expect(proseErr("設定（外（内。）の続き。など）を見る。").err).toBe("");
+  // 対比: 括弧の外の曖昧語は検出する。
+  expect(proseErr("設定（外（内）の続き）など").code).toBe(1);
+});
+
+test("文書規則: 表記ゆれは英単語の途中に一致させず、大文字小文字の違いは検出する", () => {
+  expect(proseErr("paid と identity を確認する。", "ID").err).toBe("");
+  const r = proseErr("id を確認する。", "ID");
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("表記ゆれ「id」は「ID」");
+});
+
+test("文書規則: scope の investigated / notInvestigated も検査する", () => {
+  const long = "あ".repeat(61);
+  for (const key of ["investigated", "notInvestigated"]) {
+    const m = model({
+      writingRules: "1",
+      scope: { investigated: ["請求書"], notInvestigated: ["取消"], [key]: [long] },
+    });
+    const r = cli("validate", setup(m).file);
+    expect(r.code, key).toBe(1);
+    expect(r.err, key).toContain(`model.scope.${key}[0]`);
+  }
 });
 
 test("図の折返しは英数字の語を途中で割らない", () => {
