@@ -102,6 +102,11 @@
    "commit": "39e9d51afb30b99a16b3315230c7443569f50dea",
    "path": ".github/workflows/ci.yml",
    "note": "pull_request で bun-cli・typescript-evidence・domain-modeling-studio の 3 job"
+  },
+  {
+   "id": "E13",
+   "kind": "inferred",
+   "note": "docs か chore だけの変更で版が上がらないという計算規則は、release-please 本体にある。このリポジトリのコードでは確かめていない"
   }
  ],
  "glossary": [
@@ -119,25 +124,8 @@
   }
  ],
  "unconfirmed": [
-  "GitHub のリポジトリ設定に、必須の承認数と必須のチェックがあるかどうかは、リポジトリのコードから確かめられません。"
- ],
- "conflicts": [
-  {
-   "summary": "CI が行う検査の範囲が、承認済みの決定とコードで異なります。",
-   "feature": "CI の自動検査",
-   "code": {
-    "text": "CI の workflow には 4 つの job があります。決定にない検査も含みます。",
-    "evidence": [
-     "E4"
-    ]
-   },
-   "decision": {
-    "text": "決定では、CI の検査はリリースの自動化、PR タイトルの検査、TypeScript 構文抽出の 3 つです。",
-    "evidence": [
-     "E12"
-    ]
-   }
-  }
+  "GitHub のリポジトリ設定に、必須の承認数と必須のチェックがあるかどうかは、リポジトリのコードから確かめられません。",
+  "承認済みの決定は、CI が行う三つの役割を挙げています。この一覧がすべてかどうかは、書かれていません。CI の workflow には 4 つの job があります。"
  ],
  "stories": [
   {
@@ -294,6 +282,12 @@
      "evidence": [
       "E9"
      ]
+    },
+    {
+     "text": "docs か chore だけの変更では、版は上がりません。",
+     "evidence": [
+      "E13"
+     ]
     }
    ],
    "constraints": [
@@ -403,7 +397,7 @@
      {
       "id": "r4",
       "result": {
-       "text": "変更履歴に載りません。この変更だけでは、版は上がりません。",
+       "text": "変更履歴に載りません。",
        "evidence": [
         "E5"
        ]

@@ -19,7 +19,8 @@
     { "id": "E9", "kind": "inferred", "note": "release-please が既存の release PR を更新する動作は、このリポジトリのコードでは確かめていない" },
     { "id": "E10", "kind": "inferred", "note": "ADR-0001 の検討案にある GitHub App の token への切替は、条件付きの将来の計画で、実装はない" },
     { "id": "E11", "kind": "code-verified", "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a", "path": "tests/bun/package-contract.test.ts", "note": "版の場所 4 つが一致することと、release-please の設定が 4 つすべてを更新対象にすることを検査" },
-    { "id": "E12", "kind": "approved-decision", "note": "ADR-0001（accepted）の決定: CI はリリースの自動化、PR タイトルの検査、TypeScript 構文抽出の互換性検査を行う。Bats の一式は引き続きローカルで確認する" }
+    { "id": "E12", "kind": "approved-decision", "note": "ADR-0001（accepted）の決定: CI はリリースの自動化、PR タイトルの検査、TypeScript 構文抽出の互換性検査を行う。Bats の一式は引き続きローカルで確認する" },
+    { "id": "E13", "kind": "inferred", "note": "docs か chore だけの変更で版が上がらないという計算規則は、release-please 本体にある。このリポジトリのコードでは確かめていない" }
   ],
   "glossary": [
     { "term": "release PR", "meaning": "次の版の更新と変更履歴をまとめた PR です。" },
@@ -27,15 +28,8 @@
     { "term": "リリース", "meaning": "受入が済んだ release PR を merge することです。" }
   ],
   "unconfirmed": [
-    "GitHub のリポジトリ設定に、必須の承認数と必須のチェックがあるかどうかは、リポジトリのコードから確かめられません。"
-  ],
-  "conflicts": [
-    {
-      "summary": "CI が行う検査の範囲が、承認済みの決定とコードで異なります。",
-      "feature": "CI の自動検査",
-      "code": { "text": "CI の workflow には 4 つの job があります。決定にない検査も含みます。", "evidence": ["E4"] },
-      "decision": { "text": "決定では、CI の検査はリリースの自動化、PR タイトルの検査、TypeScript 構文抽出の 3 つです。", "evidence": ["E12"] }
-    }
+    "GitHub のリポジトリ設定に、必須の承認数と必須のチェックがあるかどうかは、リポジトリのコードから確かめられません。",
+    "承認済みの決定は、CI が行う三つの役割を挙げています。この一覧がすべてかどうかは、書かれていません。CI の workflow には 4 つの job があります。"
   ],
   "stories": [
     { "who": "開発者", "purpose": "自分の変更を次の版へ反映したい", "features": ["PR タイトルの検査", "release PR の自動作成"], "evidence": ["E6", "E7"] },
@@ -71,6 +65,7 @@
       "conditions": [{ "text": "版の更新先は 4 つの場所です。4 つは同じ版でなければなりません。", "evidence": ["E1", "E11"] }],
       "exceptions": [
         { "text": "docs か chore だけの変更は、変更履歴に載りません。", "evidence": ["E5"] },
+        { "text": "docs か chore だけの変更では、版は上がりません。", "evidence": ["E13"] },
         { "text": "feat か fix を main へ入れると、既にある release PR が更新されます。", "evidence": ["E9"] }
       ],
       "constraints": [{ "text": "版が 1.0 になる前は、破壊的変更で minor が、feat と fix で patch が上がります。", "evidence": ["E1"] }],
@@ -84,7 +79,7 @@
           { "id": "r2", "result": { "text": "版が 1.0 になる前は、minor が上がります。", "evidence": ["E1"] } },
           { "id": "q3", "question": { "text": "変更の種類は feat か fix ですか。", "evidence": ["E5"] }, "options": [{ "label": "はい", "next": "r3" }, { "label": "docs か chore", "next": "r4" }] },
           { "id": "r3", "result": { "text": "patch が上がり、変更履歴に載ります。", "evidence": ["E1", "E5"] } },
-          { "id": "r4", "result": { "text": "変更履歴に載りません。この変更だけでは、版は上がりません。", "evidence": ["E5"] } }
+          { "id": "r4", "result": { "text": "変更履歴に載りません。", "evidence": ["E5"] } }
         ]
       }
     },

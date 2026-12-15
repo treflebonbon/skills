@@ -201,7 +201,7 @@ raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#�
 
 - 対象: 統合ブランチ `treflebonbon/fix-product-guide-cognitive` の先頭 `50a6206a021ac7fb5b4a074435a9fe6ce89a825a`。スクリプトの修正（下の「見つけて直した問題」）は、この記録と同じ変更に含まれる。
 - 実機能: このリポジトリの「リリースの流れ」。機能は 4 件（PR タイトルの検査、release PR の自動作成、release PR の受入とリリース、CI の自動検査）と、提案中の 1 件（GitHub App の token への切替）。根拠は `release-please-config.json`、workflow、`CHANGELOG.md`、`.release-please-manifest.json`、ADR-0001、`GLOSSARY.md`。判断図（release PR の自動作成）、状態遷移図（release PR の受入とリリース）、ストーリー図（3 件）は、実機能のデータで作った。補助の fixture は使っていない。
-- 実在の食い違い 1 件: ADR-0001 は CI の検査を 3 つと定めるが、`ci.yml` には 4 つの job がある。推測の主張（既存の release PR の更新）と、確認できない事項（リポジトリ設定）は、巻末の「確認できていない事項」へ回ることを確認した。
+- 実モデルに確定した食い違いはない。ADR-0001 は CI の三つの役割を列挙するが、他の検査を禁じる文はなく、`ci.yml` の job が 4 つあることを食い違いとは言えない。この点は、確認できていない事項（`unconfirmed`）として記録した。食い違いの通知と、食い違いのある機能の対応の保留は、テストと補助モデルだけで確かめており、実機能のモデルでは確かめていない。推測の主張（既存の release PR の更新）と、確認できない事項（リポジトリ設定）は、巻末の「確認できていない事項」へ回ることを確認した。
 - エージェントの実行: エージェントが `SKILL.md` だけを読んで、`collect-evidence`、モデルの手書き（`writingRules: "1"` 付き）、`validate`、`generate`（`internal` と `public`）、比較版（`baseline` は `v0.4.5`、`changes` 2 件）を通した。実行に使ったモデルは `docs/verification-assets/product-guide/` の `model.json` と `model-vs.json` に収めた。生成物（`out/`、`shots/`）は repo の外の `$HOME/product-guide-acceptance-230/` に置いた。
 - 手段: `playwright-cli` の wrapper（Windows 側の headless Chrome）。wrapper は `file:` を拒否するため、127.0.0.1 の一時 HTTP サーバーから配信した。外部ネットワークは、127.0.0.1 以外の要求をすべて `abort` するルートで遮断し、読込みの要求は `index.html` の 1 件で外部 0 件だった。読込み後に offline にしても、目次の移動と図の表示は変わらなかった。
 - 確認済み:
@@ -231,13 +231,13 @@ $G generate $M/model-vs.json --audience internal --out <出力>
 $G generate $M/model-vs.json --audience public --out <出力>
 ```
 
-出力は `<出力>/50a6206a021ac7fb5b4a074435a9fe6ce89a825a-internal/index.html` と `…-public/index.html`（比較版は `…-vs-39e9d51afb30b99a16b3315230c7443569f50dea-internal` と `…-public`）に出る。作成者の手元には同じ出力を `$HOME/product-guide-acceptance-230/out-r3/`（`c2e14b8` から生成）に置いてあり、次の「2026-12-16 の実施記録」のブラウザ確認はこの出力に対するものだが、これは便宜上の複製にすぎず、依頼者が読む正本は上のコマンドで作り直した出力である。モデルの対象版は `50a6206` のままで、生成器だけが新しい。旧い出力 `out/`、`out-r2/`、`out-before-wrapfix/` は、この生成器より前のもので、通読の対象外（`out/` と `out-r2/` は置き換え済み）。そのまま残す（CLI は既存の出力先を上書きしない）。上の 2026-12-15 の幅・ズーム・印刷・フォントの確認は旧い出力 `out/` に対する記録で、`out-r3/` に対する再確認は次の記録にある。
+出力は `<出力>/50a6206a021ac7fb5b4a074435a9fe6ce89a825a-internal/index.html` と `…-public/index.html`（比較版は `…-vs-39e9d51afb30b99a16b3315230c7443569f50dea-internal` と `…-public`）に出る。作成者の手元には同じ出力を `$HOME/product-guide-acceptance-230/out-r4/`（生成器 `a614e362aa9da7a85ed3753cfe3915c1ca2f25f4` から生成。レビュー対応 3 回目の修正前の先頭で、モデルはこのレビュー対応で更新した）に置いてある。`out-r3/` はモデルの内容が違う（食い違いの通知と、版の計算規則を含む判断図がある）ため、通読には使わない。次の「2026-12-16 の実施記録」のブラウザ確認は `out-r3/` に対するもので、これは便宜上の複製にすぎず、依頼者が読む正本は上のコマンドで作り直した出力である。モデルの対象版は `50a6206` のままで、生成器だけが新しい。旧い出力 `out/`、`out-r2/`、`out-before-wrapfix/` は、この生成器より前のもので、通読の対象外（`out/` と `out-r2/` は置き換え済み）。そのまま残す（CLI は既存の出力先を上書きしない）。上の 2026-12-15 の幅・ズーム・印刷・フォントの確認は旧い出力 `out/` に対する記録で、`out-r3/` に対する再確認は次の記録にある。
 
-- 依頼者は、リリースの流れのガイド（`out-r3/` の `public`）を読んで、次の 5 問に答えられるかを下の形式で追記する。AI は代わりに記入しない。
+- 依頼者は、リリースの流れのガイド（`out-r4/` の `public`）を読んで、次の 5 問に答えられるかを下の形式で追記する。AI は代わりに記入しない。
   1. 自分への影響: 開発者として、リリースの流れのうち自分に関係することは何か。
   2. 必要な対応: PR を出すとき、版について自分がしておくことは何か。
   3. 通常の流れ: PR を出してから、リリースが公開されるまでの順序を言えるか。
-  4. 例外: docs か chore だけの変更は、変更履歴と版にどう扱われるか。tag は、どの commit に付くか。
+  4. 例外: docs か chore だけの変更は、変更履歴にどう扱われるか（版への影響は確認できていない事項に回る）。tag は、どの commit に付くか。
   5. 確認できていない事項: ガイドが確認できていないと示したことは何か。「分かっていること」と「分かっていないこと」を取り違えていないか。
 
 ### 実施記録: 2026-12-16（#238、#230 の受入の再実施、Windows 側の headless Chrome）
@@ -261,6 +261,7 @@ $G generate $M/model-vs.json --audience public --out <出力>
 - 未確認（正直な記録）: 実際のブラウザのズーム操作は実施できていない。CDP には（ページのピンチ拡大の `Emulation.setPageScaleFactor` を除き）ブラウザのズームを変える手段がなく、`Browser.getWindowForTarget` も headless では使えなかった。代替は 640 CSS px の viewport と `deviceScaleFactor` 2 で、レイアウト幅は実ズームと同じだが、実ズームそのものではない。A4 の PDF は出力できたが、この環境に PDF のビューア・ラスタライザがなく、PDF を開いて目視していない（はみ出しの確認は `print` メディアの測定と、画面の測定による）。実際の印刷ダイアログ、Safari・Firefox・実機、スクリーンリーダー、コントラスト比の計測は未実施。Chrome は 1 種類（Windows、HeadlessChrome 158）だけ。コンソールのエラー 1 件は `/favicon.ico` の 404 で、ファイルを開いたときの通常の挙動。
 - 目視したスクリーンショット: `vs-public-320.png`、`var-public-1280.png`（補助モデル）、`single-internal-dark-1280.png`、`vs-internal-print.png`（画面メディアで撮ったもので、印刷の根拠にはしない）、`crop-vs-public-top-1280.png`、`crop-var-public-ci-320.png`、`crop-var-public-tail-320.png`、`crop-internal-diagram-1280.png`。全画面の画像は縮小されて文字が読めないため、確認は主に上の切り抜きとスクリプトの数値による。ほかの幅・版の画像と、印刷メディアの画像（`print-media-*.png`）は撮ったが目視していない。
 - 実施後の後始末: 一時 HTTP サーバー（2 つ）を停止し、managed の Chrome を CDP の `Browser.close` で閉じて、owner を `recover` で解放した。wrapper の `close` は、`libexec/playwright-cli-cdp-close.js` に実行権限がなく失敗する（2026-12-15 と同じ）。
+- `out-r4/` との差（正直な記録）: 上の幅・ズーム・印刷・フォント・キーボード・外部通信の確認は `out-r3/` に対して行った。モデルの内容が違う `out-r4/` では再実施していない。違いは 2 点。(1) 実モデルから食い違い（CI の検査の範囲）を外したため、先頭の食い違いの通知と、CI の「必要な対応」の保留はなく、同じ節は `unconfirmed` の項目として巻末にある。(2) 判断図の結果「docs か chore」は「変更履歴に載りません。」だけになり、版が上がらないという計算規則は図から外れて、巻末の「確認できていない事項」に回った。`out-r4/` に対しては、4 つの `index.html` の生成と、`public` の走査（根拠・40 桁の ID・外部 URL・script のいずれも 0 件）だけを行った。食い違いの通知と保留は、実モデルではなくテストと補助モデル（`shots-r3/var/`）だけで確かめている。
 
 ## 非エンジニアのレビュー（人が実施・未完了）
 
