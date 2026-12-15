@@ -28,7 +28,6 @@ type Availability = keyof typeof AVAIL_LABEL;
 type Status = keyof typeof STATUS_LABEL;
 type Audience = (typeof AUDIENCES)[number];
 type Side = "target" | "baseline";
-const KINDS = Object.keys(KIND_LABEL) as Kind[]; // 挿入順 = 確かな順
 const COMMIT = /^[0-9a-f]{40}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // 形式だけでなく、実在する日付か（2026-13-45 や 2026-02-29 を拒否する）。Date で往復して一致を確かめる。
@@ -483,27 +482,44 @@ function project(m: Model, audience: Audience) {
     if (!found) throw new Error(`根拠 ${id} がありません（validate を通ったモデルでは起きません）`);
     return found;
   };
-  // 根拠 ID の列から、出力に渡す「根拠区分の集合」と（internal のみ）根拠本体を作る。
-  const cite = (ids: string[]) => ({
-    kinds: [...new Set(ids.map((id) => find(id).kind))],
-    ...(internal ? { evidence: ids.map(find) } : {}),
-  });
+  // 根拠本体は internal だけに渡す。public は根拠区分も根拠も持たない。
+  const cite = (ids: string[]) => (internal ? { evidence: ids.map(find) } : {});
+  // 本文と図に載せるのは、コードで確認した事実と承認済み判断だけ。確認した根拠が 1 件でもあれば残す
+  // （区分が混在する主張も残る）。外れた主張は、巻末の平文（unconfirmed）へ回す。
+  const dropped: string[] = [];
+  const confirmed = (ids: string[]) =>
+    ids.some((id) => ["code-verified", "approved-decision"].includes(find(id).kind));
+  const keep = <T extends { evidence: string[] }>(xs: T[], label: (x: T) => string) =>
+    xs.filter((x) => confirmed(x.evidence) || (dropped.push(label(x)), false));
   const claim = (x: Claim) => ({
     text: x.text,
     ...(x.group ? { group: x.group } : {}),
     ...cite(x.evidence),
   });
-  const feature = (f: Feature) => ({
-    name: f.name,
-    availability: f.availability,
-    purpose: f.purpose,
-    operations: f.operations,
-    flow: f.flow.map(claim),
-    conditions: f.conditions.map(claim),
-    exceptions: f.exceptions.map(claim),
-    constraints: f.constraints.map(claim),
-    actions: f.actions.map(claim),
-  });
+  const feature = (f: Feature) => {
+    const claims = (xs: Claim[]) => keep(xs, (x) => `${f.name}: ${x.text}`).map(claim);
+    return {
+      name: f.name,
+      availability: f.availability,
+      purpose: f.purpose,
+      operations: f.operations,
+      flow: claims(f.flow),
+      conditions: claims(f.conditions),
+      exceptions: claims(f.exceptions),
+      constraints: claims(f.constraints),
+      actions: claims(f.actions),
+    };
+  };
+  const changes = keep(m.changes, (x) => `${x.feature}: ${x.who} ${x.summary}`).map((x) => ({
+    feature: x.feature,
+    status: x.status,
+    who: x.who,
+    summary: x.summary,
+    action: x.action,
+    ...cite(x.evidence),
+  }));
+  const current = m.features.filter((f) => f.availability !== "proposed").map(feature);
+  const proposed = m.features.filter((f) => f.availability === "proposed").map(feature);
   const release = (r: Release) => ({
     name: r.versionName ?? "",
     confirmedOn: r.confirmedOn,
@@ -515,24 +531,17 @@ function project(m: Model, audience: Audience) {
     summary: m.summary,
     version: release(m.target),
     ...(m.baseline ? { baseline: release(m.baseline) } : {}),
-    changes: m.changes.map((x) => ({
-      feature: x.feature,
-      status: x.status,
-      who: x.who,
-      summary: x.summary,
-      action: x.action,
-      ...cite(x.evidence),
-    })),
+    changes,
     scope: m.scope,
     glossary: m.glossary,
-    unconfirmed: m.unconfirmed,
+    unconfirmed: [...m.unconfirmed, ...dropped],
     conflicts: m.conflicts.map((x) => ({
       summary: x.summary,
       code: claim(x.code),
       decision: claim(x.decision),
     })),
-    current: m.features.filter((f) => f.availability !== "proposed").map(feature),
-    proposed: m.features.filter((f) => f.availability === "proposed").map(feature),
+    current,
+    proposed,
   };
 }
 type View = ReturnType<typeof project>;
@@ -570,7 +579,7 @@ function leaks(m: Model, view: View): string[] {
   ];
   // 列挙値と日付は、利用者の自由記述ではなくスキルが定めた固定の値。登録済みの短い値（例: シンボル `i`）に
   // 偶然一致して、正当な public の生成を妨げないよう、走査から除く。それ以外の項目は新しく足しても走査される。
-  const fixed = new Set(["audience", "kinds", "availability", "status", "confirmedOn"]);
+  const fixed = new Set(["audience", "availability", "status", "confirmedOn"]);
   const found: string[] = [];
   const walk = (v: unknown, path: string) => {
     if (typeof v === "string") {
@@ -617,12 +626,6 @@ figure.flow{margin:1rem 0}.diagram{overflow:auto;border:1px solid var(--line);pa
 
 // ---- 流れの図（Dagre） ----
 const MAX_STEPS = 30; // これを超える流れは単純フローとして読めないので、配置せず失敗させる。
-const DASH: Record<Kind, string> = {
-  "code-verified": "",
-  "approved-decision": "6 3",
-  inferred: "2 3",
-  unverified: "1 5",
-};
 const PX = 14; // 本文の文字サイズ（px）
 const textWidth = (s: string) =>
   [...s].reduce((w, ch) => w + (ch.charCodeAt(0) < 256 ? PX * 0.6 : PX), 0);
@@ -639,7 +642,7 @@ function wrap(s: string, max: number): string[] {
   return [...lines, cur];
 }
 
-type Step = { text: string; kinds: Kind[]; group?: string[] };
+type Step = { text: string; group?: string[] };
 const layoutFail = (name: string, why: string): never => {
   throw new Error(`図の配置に失敗しました（機能「${name}」: ${why}）`);
 };
@@ -648,17 +651,10 @@ const num = (name: string, n: number | undefined) =>
     ? layoutFail(name, "配置結果の座標が不正です")
     : Math.round(n * 10) / 10;
 
-// 手順の枠の寸法・文言・線種。Dagre と ELK.js の図で共有する。
+// 手順の枠の寸法と文言。Dagre と ELK.js の図で共有する。
 function stepBox(s: Step, i: number) {
   const body = wrap(`${i + 1}. ${s.text}`, 280);
-  const label = s.kinds.map((k) => KIND_LABEL[k]).join("・");
-  return {
-    body,
-    label,
-    width: Math.max(...body.map(textWidth), textWidth(label)) + 24,
-    height: (body.length + 1) * 20 + 16,
-    dash: DASH[KINDS.findLast((k) => s.kinds.includes(k)) ?? "unverified"], // 最も確かでない区分で線種を決める
-  };
+  return { body, width: Math.max(...body.map(textWidth)) + 24, height: body.length * 20 + 16 };
 }
 type Box = ReturnType<typeof stepBox>;
 
@@ -668,14 +664,12 @@ function nodeSvg(
   pos: { x: number; y: number; width: number; height: number },
 ) {
   const [x, y, w, h] = [pos.x, pos.y, pos.width, pos.height].map((v) => num(name, v));
-  const lines = [...box.body, box.label];
-  const texts = lines
+  const texts = box.body
     .map(
-      (l, j) =>
-        `<text x="${num(name, x + 12)}" y="${num(name, y + 24 + j * 20)}"${j === lines.length - 1 ? ' font-weight="bold"' : ""}>${esc(l)}</text>`,
+      (l, j) => `<text x="${num(name, x + 12)}" y="${num(name, y + 24 + j * 20)}">${esc(l)}</text>`,
     )
     .join("");
-  return `<g class="node"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"${box.dash ? ` stroke-dasharray="${box.dash}"` : ""}/>${texts}</g>`;
+  return `<g class="node"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>${texts}</g>`;
 }
 
 function edgeSvg(name: string, p: { x: number; y: number }[]) {
@@ -707,8 +701,6 @@ function figureSvg(
 
 const firstLast = (steps: Step[]) =>
   `最初は「${steps[0].text}」、最後は「${steps[steps.length - 1].text}」です。`;
-const STATE_NOTE =
-  "各手順の枠には番号と根拠区分の文字があり、根拠区分は枠線の種類（実線・破線・点線）でも区別できます。";
 
 // flow の手順を上から下へ並べた SVG を返す。配置できなければ例外（呼び出し側が生成を止める）。
 function flowDiagram(name: string, steps: Step[], id: string) {
@@ -735,7 +727,7 @@ function flowDiagram(name: string, steps: Step[], id: string) {
   const edges = steps
     .slice(1)
     .map((_, i) => edgeSvg(name, graph.edge(`n${i}`, `n${i + 1}`).points));
-  const caption = `この図は ${steps.length} 件の手順を上から下へ順に示します。${firstLast(steps)}${STATE_NOTE}`;
+  const caption = `この図は ${steps.length} 件の手順を上から下へ順に示します。${firstLast(steps)}`;
   return figureSvg(name, id, graph.graph(), edges.join("") + nodes.join(""), caption);
 }
 
@@ -848,7 +840,7 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
     .map(({ node, label }) => {
       const n = at(node.id);
       const [x, y, w, h] = [n.x, n.y, n.width, n.height].map((v) => num(name, v));
-      return `<g class="group"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" stroke-dasharray="10 4"/><text x="${num(name, x + 12)}" y="${num(name, y + 22)}" font-weight="bold">${esc(label)}</text></g>`;
+      return `<g class="group"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/><text x="${num(name, x + 12)}" y="${num(name, y + 22)}" font-weight="bold">${esc(label)}</text></g>`;
     })
     .join("");
   const nodes = boxes.map((box, i) => nodeSvg(name, box, at(`n${i}`) as Required<ElkNode>));
@@ -858,7 +850,7 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
     return edgeSvg(name, [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]);
   });
   const names = [...new Set(steps.flatMap((s) => s.group ?? []))];
-  const caption = `この図は ${steps.length} 件の手順を、業務区分（${names.join("、")}）の枠で囲んで上から下へ順に示します。入れ子の区分は外側の枠の中に内側の枠が入ります。${firstLast(steps)}${STATE_NOTE}`;
+  const caption = `この図は ${steps.length} 件の手順を、業務区分（${names.join("、")}）の枠で囲んで上から下へ順に示します。入れ子の区分は外側の枠の中に内側の枠が入ります。${firstLast(steps)}`;
   return figureSvg(name, id, laid, frames + edges.join("") + nodes.join(""), caption);
 }
 
@@ -876,15 +868,13 @@ async function render(v: View): Promise<string> {
       status: AVAIL_LABEL[f.availability],
     })),
     ...(v.conflicts.length ? [{ id: "conflicts", label: "コードと業務判断の食い違い" }] : []),
-    { id: "unconfirmed", label: "未確認事項" },
+    { id: "unconfirmed", label: "確認できていない事項" },
     { id: "glossary", label: "用語集" },
   ];
   // 目次と飛び先の対応を CSS だけで示す。
   const tocSelectors = contents.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
   const current = `${tocSelectors.join(",")}{font-weight:700}${tocSelectors.map((x) => `${x}::before`).join(",")}{content:"\\25B6 "}`;
   const internal = v.audience === "internal";
-  const badges = (kinds: Kind[]) =>
-    kinds.map((k) => `<span class="badge">${esc(KIND_LABEL[k])}</span>`).join("");
   const evidenceHtml = (cited: { evidence?: Evidence[] }) =>
     !internal || !cited.evidence
       ? ""
@@ -898,7 +888,7 @@ async function render(v: View): Promise<string> {
   type C = F["flow"][number];
   const list = (tag: "ol" | "ul", items: C[]) =>
     items.length
-      ? `<${tag}>${items.map((item) => `<li>${"group" in item ? `<span class="muted">［${esc((item as { group: string[] }).group.join(" / "))}］</span>` : ""}${esc(item.text)}${badges(item.kinds)}${evidenceHtml(item)}</li>`).join("")}</${tag}>`
+      ? `<${tag}>${items.map((item) => `<li>${"group" in item ? `<span class="muted">［${esc((item as { group: string[] }).group.join(" / "))}］</span>` : ""}${esc(item.text)}${evidenceHtml(item)}</li>`).join("")}</${tag}>`
       : "";
   const section = (label: string, items: C[]) =>
     items.length ? `<h4>${label}</h4>${list("ul", items)}` : "";
@@ -910,13 +900,16 @@ async function render(v: View): Promise<string> {
     (f.operations.length
       ? `<h4>画面上の表記</h4><ul>${f.operations.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`
       : "") +
-    `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${nested.get(f) ?? flowDiagram(f.name, f.flow, `${id}-flow`)}</section>`;
+    (f.flow.length
+      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${nested.get(f) ?? flowDiagram(f.name, f.flow, `${id}-flow`)}`
+      : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
+    "</section>";
   const ver = `${v.version.name ? `${esc(v.version.name)} / ` : ""}確認日 ${esc(v.version.confirmedOn)}`;
   const changes = v.baseline
-    ? `<section id="changes"><h2><a href="#changes">前回からの変更点</a></h2><p class="muted">比較元: ${v.baseline.name ? `${esc(v.baseline.name)} / ` : ""}確認日 ${esc(v.baseline.confirmedOn)}${internal && v.baseline.commit ? ` / コミット <code>${esc(v.baseline.commit)}</code>` : ""}</p>${v.changes
+    ? `<section id="changes"><h2><a href="#changes">前回からの変更点</a></h2><p class="muted">比較元: ${v.baseline.name ? `${esc(v.baseline.name)} / ` : ""}確認日 ${esc(v.baseline.confirmedOn)}${internal && v.baseline.commit ? ` / コミット <code>${esc(v.baseline.commit)}</code>` : ""}</p>${v.changes.length ? "" : "<p>確認できた変更点はありません。</p>"}${v.changes
         .map(
           (change) =>
-            `<div class="box"><h3>${esc(change.feature)}<span class="badge">${STATUS_LABEL[change.status]}</span></h3><ul><li>誰に何が変わるか: ${esc(change.who)} ${esc(change.summary)}${badges(change.kinds)}</li><li>必要な対応: ${esc(change.action)}</li></ul>${evidenceHtml(change)}</div>`,
+            `<div class="box"><h3>${esc(change.feature)}<span class="badge">${STATUS_LABEL[change.status]}</span></h3><ul><li>誰に何が変わるか: ${esc(change.who)} ${esc(change.summary)}</li><li>必要な対応: ${esc(change.action)}</li></ul>${evidenceHtml(change)}</div>`,
         )
         .join("")}</section>`
     : "";
@@ -938,7 +931,7 @@ async function render(v: View): Promise<string> {
     ? `<section id="proposed"><h2><a href="#proposed">提案（現行の機能ではありません）</a></h2>${v.proposed.map((f, i) => feature(f, `proposed-${i + 1}`)).join("")}</section>`
     : "";
   const notInv = v.scope.notInvestigated.length
-    ? `<ul>${v.scope.notInvestigated.map((s) => `<li>${esc(s)}<span class="badge">未調査</span></li>`).join("")}</ul>`
+    ? `<ul>${v.scope.notInvestigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`
     : "<p>未調査として宣言された機能はありません。</p>";
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(v.title)}</title><style>${CSS}${current}</style></head>
@@ -950,7 +943,7 @@ ${changes}
 <section id="scope"><h2><a href="#scope">調査範囲</a></h2><h3>調査した機能</h3><ul>${v.scope.investigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul><h3>未調査</h3>${notInv}</section>
 <section id="features"><h2><a href="#features">機能</a></h2>${v.current.map((f, i) => feature(f, `feature-${i + 1}`)).join("")}</section>
 ${conflicts}${proposed}
-<section id="unconfirmed"><h2><a href="#unconfirmed">未確認事項</a></h2>${v.unconfirmed.length ? `<ul>${v.unconfirmed.map((u) => `<li>${esc(u)}<span class="badge">未確認</span></li>`).join("")}</ul>` : "<p>なし</p>"}</section>
+<section id="unconfirmed"><h2><a href="#unconfirmed">確認できていない事項</a></h2>${v.unconfirmed.length ? `<ul>${v.unconfirmed.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "<p>なし</p>"}</section>
 <section id="glossary"><h2><a href="#glossary">用語集</a></h2><dl>${v.glossary.map((entry) => `<dt>${esc(entry.term)}</dt><dd>${esc(entry.meaning)}</dd>`).join("")}</dl></section>
 </main></body></html>
 `;

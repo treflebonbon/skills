@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 1. 対象の Git 参照を `git rev-parse <ref>^{commit}` でコミット ID（40 桁）へ解決する。CLI は解決しない。ブランチ名のままモデルへ入れない。
 2. 対象版のコードと、承認済みの用語・仕様・ADR を調べ、[モデル仕様](references/model.md)の JSON を書く。モデルは session 所有の scratch に置く。
-3. 各主張に根拠を付ける。根拠区分は `code-verified`（対象版のコードで確認した事実）、`approved-decision`（承認済みの業務判断）、`inferred`、`unverified`。コードの事実と業務判断が食い違うときは `conflicts` に両方の主張を残す。どちらかへ寄せない。 利用者から訂正を受けたら、コードの事実確認と業務判断を分けて反映する。承認されていない判断を `approved-decision` へ自動で格上げしない。
+3. 各主張に根拠を付ける。根拠区分は `code-verified`（対象版のコードで確認した事実）、`approved-decision`（承認済みの業務判断）、`inferred`、`unverified`。コードの事実と業務判断が食い違うときは `conflicts` に両方の主張を残す。どちらかへ寄せない。 利用者から訂正を受けたら、コードの事実確認と業務判断を分けて反映する。承認されていない判断を `approved-decision` へ自動で格上げしない。 生成した HTML の本文と図には、`code-verified` と `approved-decision` の主張だけを載せる（確認した根拠が 1 件でもある主張は残す）。それ以外の主張は本文と図から外れ、巻末の「確認できていない事項」に平文で出る。根拠区分のバッジと線種は出さない。`public` には根拠が一切出ず、`internal` には根拠が折りたたみで残る。全手順が外れた機能は、目的だけを残し、図は出ない。
 4. 提供状況（`available` / `in-development` / `proposed` / `unknown`）は人から指定された値だけを書く。コミットから推定しない。未指定は `unknown`。`proposed` は現行機能と別枠に出る。`proposed` の機能を `summary` など自由記述で現行のものとして書かない（検査できない）。比較の `changes` には、`proposed` の機能を `removed` 以外で載せられない。
 5. TypeScript/JavaScript のソースは、手順 2 で `collect-evidence` により対象版の構文上の根拠（シンボルと位置）を集められる（下記）。他の言語は、対象版のソースを読み、その根拠を `evidence` に手で記録する（自動抽出はない）。
 6. 調査中に見つけたコードと承認済み判断の食い違いは、ユーザーが触れていない機能でも `conflicts` に記録する（機能の追加は不要）。
