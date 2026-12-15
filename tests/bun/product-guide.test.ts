@@ -1187,3 +1187,77 @@ test("調査範囲は、調べた範囲と調べていない範囲を同じ節�
     expect(block).toContain("請求書の取消");
   }
 });
+
+// ---- ストーリー図（#237） ----
+const story = (patch: Record<string, unknown> = {}) => ({
+  who: "経理担当者",
+  purpose: "月末までに請求書を提出するため",
+  features: ["請求書の申請"],
+  evidence: ["E1"],
+  ...patch,
+});
+
+test("ストーリー図: 機能一覧の前に、図と同じ内容の一覧つきで出る", () => {
+  const { r, text } = generate(model({ stories: [story()] }), "internal");
+  expect(r.code).toBe(0);
+  const at = text.indexOf('id="stories"');
+  expect(at).toBeGreaterThan(-1);
+  expect(at).toBeLessThan(text.indexOf('id="features"'));
+  const sec = text.slice(at, text.indexOf('id="features"'));
+  expect(sec).toContain("<svg");
+  expect(sec).toContain("ストーリー図");
+  expect(sec).toContain("<ul>");
+  for (const w of ["経理担当者", "請求書の申請"])
+    expect(sec.split(w).length - 1).toBeGreaterThanOrEqual(2); // 図と一覧の両方
+});
+
+test("ストーリー図: stories のないモデルには図も節も出ず、同じ入力から同じ HTML が出る", () => {
+  expect(generate(model(), "internal").text).not.toContain("ストーリー図");
+  expect(generate(model(), "internal").text).not.toContain('id="stories"');
+  const a = generate(model({ stories: [story()] }), "public").text;
+  const b = generate(model({ stories: [story()] }), "public").text;
+  expect(a).toBe(b);
+});
+
+test("ストーリー図: 機能名の重複を validate が拒否する", () => {
+  const f = model().features[0];
+  const s = setup(model({ features: [f, { ...f }] }));
+  const r = cli("validate", s.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("重複");
+});
+
+test("ストーリー図: 存在しない機能・提案中の機能への参照を拒否する", () => {
+  for (const name of ["存在しない機能", "自動仕訳"]) {
+    const s = setup(model({ stories: [story({ features: [name] })] }));
+    const r = cli("validate", s.file);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("model.stories[0].features[0]");
+  }
+});
+
+test("ストーリー図: 規模超過を拒否し、成果物を残さない", () => {
+  const many = Array.from({ length: 21 }, (_, i) => story({ who: `利用者${i}` }));
+  const g = generate(model({ stories: many }), "internal");
+  expect(g.r.code).toBe(1);
+  expect(g.r.err).toContain("model.stories");
+  expect(existsSync(g.out)).toBe(false);
+});
+
+test("ストーリー図: 根拠は 1 件以上で対象版のものだけ。確認済みでない話は図に出ない", () => {
+  const none = setup(model({ stories: [story({ evidence: [] })] }));
+  expect(cli("validate", none.file).code).toBe(1);
+  const { text } = generate(model({ stories: [story({ evidence: ["E3"] })] }), "public");
+  expect(text).not.toContain("ストーリー図");
+  expect(closing(text)).toContain("経理担当者");
+});
+
+test("ストーリー図: public は自由記述の内部情報を拒否し、成果物を残さない", () => {
+  const g = generate(
+    model({ stories: [story({ purpose: "src/invoice/submit.ts を直すため" })] }),
+    "public",
+  );
+  expect(g.r.code).toBe(1);
+  expect(g.r.err).toContain("stories");
+  expect(existsSync(g.out)).toBe(false);
+});

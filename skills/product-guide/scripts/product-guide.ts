@@ -128,7 +128,12 @@ type Model = {
   conflicts: { summary: string; feature?: string; code: Claim; decision: Claim }[];
   features: Feature[];
   writingRules?: string;
+  stories?: Story[];
 };
+// 誰が・何のために・どの機能を使うか。複数の機能にまたがるため、ガイド全体で持つ。
+type Story = { who: string; purpose: string; features: string[]; evidence: string[] };
+const MAX_STORIES = 20;
+const MAX_STORY_FEATURES = 5;
 
 // ---- 検証 ----
 function validate(input: Json): { errors: string[]; warnings?: string[]; model?: Model } {
@@ -193,6 +198,7 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
       "conflicts",
       "features",
       "writingRules",
+      "stories",
     ],
     ["title", "summary", "target", "scope", "evidence", "features"],
   );
@@ -428,6 +434,48 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
       );
   });
 
+  // 機能名の重複と、ストーリー図（stories）。機能名は参照の鍵なので一意にする。
+  const seenNames = new Set<string>();
+  features.forEach((f, i) => {
+    if (f.name && seenNames.has(f.name))
+      err(`model.features[${i}].name`, `機能名「${f.name}」が重複しています`);
+    seenNames.add(f.name);
+  });
+  const stories = arr(root.stories, "model.stories", true).map((v, i): Story => {
+    const p = `model.stories[${i}]`;
+    const keys = ["who", "purpose", "features", "evidence"];
+    const entry = obj(v, p, keys, keys) ?? {};
+    const names = strs(entry.features, `${p}.features`);
+    if (Array.isArray(entry.features) && names.length === 0)
+      err(`${p}.features`, "機能を 1 件以上参照する必要があります");
+    if (names.length > MAX_STORY_FEATURES)
+      err(`${p}.features`, `1 つのストーリーが参照できる機能は ${MAX_STORY_FEATURES} 件までです`);
+    names.forEach((n, j) => {
+      const f = features.find((x) => x.name === n);
+      if (n && !f) err(`${p}.features[${j}]`, `機能「${n}」は model.features にありません`);
+      else if (f?.availability === "proposed")
+        err(`${p}.features[${j}]`, `機能「${n}」は proposed のため、ストーリーに載せられません`);
+    });
+    const ids = evidenceRefs(entry.evidence, `${p}.evidence`);
+    for (const id of ids)
+      if (sideById.has(id) && sideById.get(id) !== "target")
+        err(`${p}.evidence`, `根拠 "${id}" は比較元のものです。対象版の主張には使えません`);
+    return {
+      who: str(entry.who, `${p}.who`),
+      purpose: str(entry.purpose, `${p}.purpose`),
+      features: names,
+      evidence: ids,
+    };
+  });
+  if (stories.length > MAX_STORIES)
+    err("model.stories", `ストーリーは ${MAX_STORIES} 件までです（${stories.length} 件）`);
+  const storyNodes = new Set([...stories.map((s) => s.who), ...stories.flatMap((s) => s.features)]);
+  const storyEdges = stories.reduce((n, s) => n + s.features.length, 0);
+  if (storyNodes.size > MAX_DIAGRAM_NODES)
+    err("model.stories", `図のノードが ${MAX_DIAGRAM_NODES} 個を超えます（${storyNodes.size} 個）`);
+  if (storyEdges > MAX_DIAGRAM_EDGES)
+    err("model.stories", `図の辺が ${MAX_DIAGRAM_EDGES} 本を超えます（${storyEdges} 本）`);
+
   // 文書規則。版の指定があれば違反はエラー、なければ警告。
   let writingRules: string | undefined;
   if (root.writingRules !== undefined) {
@@ -450,6 +498,10 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
       [`model.changes[${i}].who`, c.who],
       [`model.changes[${i}].summary`, c.summary],
       [`model.changes[${i}].action`, c.action],
+    ]),
+    ...stories.flatMap((s, i): [string, string][] => [
+      [`model.stories[${i}].who`, s.who],
+      [`model.stories[${i}].purpose`, s.purpose],
     ]),
     ...features.flatMap((f, i): [string, string][] => [
       [`model.features[${i}].purpose`, f.purpose],
@@ -480,6 +532,7 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
       conflicts,
       features,
       writingRules,
+      ...(root.stories !== undefined ? { stories } : {}),
     },
   };
 }
@@ -537,6 +590,13 @@ function project(m: Model, audience: Audience) {
   }));
   const current = m.features.filter((f) => f.availability !== "proposed").map(feature);
   const proposed = m.features.filter((f) => f.availability === "proposed").map(feature);
+  // ストーリー図は、確認した根拠のある話だけ（提案中の機能は validate が参照を拒否済み）。unconfirmed より先に評価する。
+  const stories = keep(m.stories ?? [], (s) => `ストーリー: ${s.who} ${s.purpose}`).map((s) => ({
+    who: s.who,
+    purpose: s.purpose,
+    features: s.features,
+    ...cite(s.evidence),
+  }));
   const release = (r: Release) => ({
     name: r.versionName ?? "",
     confirmedOn: r.confirmedOn,
@@ -559,6 +619,7 @@ function project(m: Model, audience: Audience) {
     })),
     current,
     proposed,
+    stories,
   };
 }
 type View = ReturnType<typeof project>;
@@ -701,7 +762,7 @@ function edgeSvg(name: string, p: { x: number; y: number }[]) {
 }
 
 // 図の種類ごとの読み上げ名。後続の図種は、ここへ 1 行足して使う。
-const KINDS = { flow: "流れの図" } as const;
+const KINDS = { flow: "流れの図", story: "ストーリー図" } as const;
 type DiagramKind = keyof typeof KINDS;
 type Box4 = { x: number; y: number; width: number; height: number };
 
@@ -970,6 +1031,80 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
   return elkFigure("flow", name, id, { root, boxes, groups, edges, caption });
 }
 
+// ストーリー図。左に「誰が」、右に「どの機能を」を区分の枠で並べ、目的を辺のラベルにする。
+// 同じ利用者・同じ機能は 1 つの枠にまとめる。配置できなければ例外。
+async function storyDiagram(title: string, stories: View["stories"], id: string) {
+  const whos = [...new Set(stories.map((s) => s.who))];
+  const feats = [...new Set(stories.flatMap((s) => s.features))];
+  const boxes = new Map<string, Box>();
+  const box = (text: string) => {
+    const body = wrap(text, 200);
+    return { body, width: Math.max(...body.map(textWidth)) + 24, height: body.length * 20 + 16 };
+  };
+  const group = (gid: string, label: string, ids: string[], texts: string[]): ElkNode => ({
+    id: gid,
+    layoutOptions: {
+      "elk.padding": "[top=32,left=12,bottom=12,right=12]",
+      "elk.nodeSize.constraints": "MINIMUM_SIZE",
+      "elk.nodeSize.minimum": `(${textWidth(label) + 24},40)`,
+    },
+    children: ids.map((nid, i) => {
+      const b = box(texts[i]);
+      boxes.set(nid, b);
+      return { id: nid, width: b.width, height: b.height };
+    }),
+  });
+  const root: ElkNode = {
+    id: "root",
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "RIGHT",
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+      "elk.json.shapeCoords": "ROOT",
+      "elk.json.edgeCoords": "ROOT",
+      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
+      "elk.spacing.nodeNode": "24",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "60",
+    },
+    children: [
+      group(
+        "gw",
+        "誰が",
+        whos.map((_, i) => `w${i}`),
+        whos,
+      ),
+      group(
+        "gf",
+        "どの機能を",
+        feats.map((_, i) => `f${i}`),
+        feats,
+      ),
+    ],
+  };
+  const groups = new Map([
+    ["gw", "誰が"],
+    ["gf", "どの機能を"],
+  ]);
+  const edges = stories.flatMap((s) =>
+    s.features.map((f) => ({
+      from: `w${whos.indexOf(s.who)}`,
+      to: `f${feats.indexOf(f)}`,
+      label: s.purpose,
+    })),
+  );
+  const caption = `この図は ${stories.length} 件のストーリーを、誰が（左）、どの機能を（右）、何のために（矢印の文字）の順に示します。`;
+  return elkFigure("story", title, id, {
+    root,
+    boxes,
+    groups,
+    edges,
+    caption,
+    alt: storyList(stories),
+  });
+}
+const storyList = (stories: View["stories"]) =>
+  `<ul>${stories.map((s) => `<li>${esc(s.who)}が、${esc(s.purpose)}、${s.features.map((f) => `「${esc(f)}」`).join("、")}を使います。</li>`).join("")}</ul>`;
+
 async function render(v: View): Promise<string> {
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
   // 文字列（機能名・識別子）と分離し、public の漏洩検査と短い識別子の衝突を起こさない。
@@ -985,9 +1120,13 @@ async function render(v: View): Promise<string> {
         : flowDiagram(f.name, f.flow, id),
     );
   }
+  const storyHtml = v.stories.length
+    ? `<section id="stories"><h2><a href="#stories">ストーリー</a></h2>${await storyDiagram(v.title, v.stories, "dgs")}</section>`
+    : "";
   const contents: { id: string; label: string; status?: string }[] = [
     ...(v.baseline ? [{ id: "changes", label: "前回からの変更点" }] : []),
     { id: "scope", label: "調査範囲" },
+    ...(v.stories.length ? [{ id: "stories", label: "ストーリー" }] : []),
     ...v.current.map((f, i) => ({
       id: `feature-${i + 1}`,
       label: f.name,
@@ -1068,6 +1207,7 @@ ${v.conflicts.length ? `<div class="box" id="conflict-notice"><strong>注意</st
 <nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>
 ${changes}
 <section id="scope"><h2><a href="#scope">調査範囲</a></h2><h3>調査した機能</h3><ul>${v.scope.investigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul><h3>未調査</h3>${notInv}</section>
+${storyHtml}
 <section id="features"><h2><a href="#features">機能</a></h2>${v.current.map((f, i) => feature(f, `feature-${i + 1}`)).join("")}</section>
 ${conflicts}${proposed}
 <section id="unconfirmed"><h2><a href="#unconfirmed">確認できていない事項</a></h2>${v.unconfirmed.length ? `<ul>${v.unconfirmed.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "<p>なし</p>"}</section>
