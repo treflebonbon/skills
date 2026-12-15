@@ -1087,3 +1087,62 @@ test("文書規則: 表記ゆれを検出する", () => {
   expect(r.err).toContain("ユーザー");
   expect(cli("validate", setup(m("ユーザーが押す。")).file).code).toBe(0);
 });
+
+// ---- 食い違いの冒頭通知と断定的な対応の抑止（#233） ----
+const featureNames = (m: ReturnType<typeof model>) => m.features.map((f) => f.name);
+const withConflictOn = (feature: string) =>
+  model({ conflicts: [{ ...model().conflicts[0], feature }] });
+
+test("食い違いが 1 件以上あるとき、冒頭に件数と巻末への誘導が出る（0 件では出ない）", () => {
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(model(), audience);
+    const head = text.slice(text.indexOf("<header>"), text.indexOf('id="scope"'));
+    expect(head).toContain("食い違いが 1 件あります");
+    expect(head).toContain('href="#conflicts"');
+    const none = generate(model({ conflicts: [] }), audience).text;
+    expect(none).not.toContain("食い違いが");
+  }
+});
+
+test("食い違いのある機能では必要な対応を出さず、ない機能は影響を受けない", () => {
+  const m = model();
+  const other = {
+    ...m.features[0],
+    name: "請求書の取消",
+    actions: [{ text: "取消理由を入力する。", evidence: ["E1"] }],
+  };
+  const conflicted = withConflictOn("請求書の申請");
+  const input = { ...conflicted, features: [m.features[0], other] };
+  expect(featureNames(m)).toContain("請求書の申請");
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code).toBe(0);
+    expect(text).not.toContain("金額を確認する。");
+    expect(text).toContain("取消理由を入力する。");
+    expect(text).toContain("必要な対応は確定していません");
+  }
+});
+
+test("食い違いのある機能の変更点でも、必要な対応を出さない", () => {
+  const input = cmp([change("changed", "請求書の申請", ["B1", "E1"])], {
+    conflicts: withConflictOn("請求書の申請").conflicts,
+  });
+  const { r, text } = generate(input, "public");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("請求書の申請の確認が必要です。");
+});
+
+test("validate は存在しない機能を指す食い違いを拒否する", () => {
+  const r = cli("validate", setup(withConflictOn("存在しない機能")).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("存在しない機能");
+});
+
+test("調査範囲は、調べた範囲と調べていない範囲を同じ節にまとめる", () => {
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(model(), audience);
+    const block = text.slice(text.indexOf('id="scope"'), text.indexOf('id="features"'));
+    expect(block).toContain("請求書の申請");
+    expect(block).toContain("請求書の取消");
+  }
+});
