@@ -198,7 +198,6 @@ test("public は根拠・コミット ID・パス・シンボルを出さない"
   expect(g.text).not.toContain("submitInvoice");
   expect(g.text).not.toContain("<details");
   expect(g.text).toContain("v1.2");
-  expect(g.text).toContain("コードで確認");
 });
 
 test("目次リンクと見出しリンクの飛び先 ID が実在する", () => {
@@ -257,7 +256,7 @@ test("状態と注意は文字でも示される（色だけに頼らない）",
   expect(text).toContain("提案（現行の機能ではありません）");
   expect(text).toContain("注意");
   expect(text).toContain("未調査");
-  expect(text).toContain("未確認");
+  expect(text).toContain("確認できていない事項");
 });
 
 test("public は自由記述への内部情報の混入を、形式ごとに拒否メッセージ付きで拒否し、1 つ手前は通す", () => {
@@ -358,26 +357,21 @@ test("flow は Dagre の SVG 図になり、手順リスト・文章説明と同
   expect(figure).toContain("viewBox=");
   // 図の手順は本文の flow と同じ文言・順序
   const first = figure.indexOf("「申請する」を押す。");
-  const second = figure.indexOf("承認者へ通知される。");
   expect(first).toBeGreaterThan(-1);
-  expect(second).toBeGreaterThan(first);
+  expect(figure).not.toContain("承認者へ通知される。"); // 未確認の手順は図に出ない
   // 文章による説明
   expect(figure).toContain("<figcaption");
-  expect(figure).toContain("2 件の手順");
+  expect(figure).toContain("1 件の手順");
   // 提案の flow の図は、提案枠の中だけに出る
   expect(text.slice(0, text.indexOf('id="proposed"'))).not.toContain("提案中の手順です。");
   expect(text.slice(text.indexOf('id="proposed"'))).toContain("<svg");
 });
 
-test("図は拡大して読め、状態を色以外（文字と線種）でも識別できる", () => {
+test("図は拡大して読め、手順を番号で識別できる", () => {
   const { text } = generate(model(), "internal");
   const figure = text.slice(text.indexOf("<figure"), text.indexOf("</figure>"));
   expect(figure).toContain('tabindex="0"'); // キーボードでスクロール・拡大表示できる領域
-  expect(figure).toContain("コードで確認");
-  expect(figure).toContain("未確認");
-  expect(figure).toContain("stroke-dasharray"); // 線種でも区別する
   expect(figure).toContain("1.");
-  expect(figure).toContain("2.");
 });
 
 test("図は外部通信も script も使わず、public でも内部情報を含めない", () => {
@@ -417,7 +411,7 @@ function nestedModel() {
     flow: [
       { text: "申請書を作る。", group: ["申請部門"], evidence: ["E1"] },
       { text: "上長が確認する。", group: ["申請部門", "上長"], evidence: ["E1"] },
-      { text: "経理が支払う。", group: ["経理部"], evidence: ["E3"] },
+      { text: "経理が支払う。", group: ["経理部"], evidence: ["E2"] },
     ],
   });
   return m;
@@ -444,7 +438,7 @@ test("入れ子の業務区分を持つ flow は ELK.js の SVG 図になり、�
   expect(figure).toContain("<figcaption");
   expect(figure).toContain("3 件の手順");
   expect(figure).toContain("経理部");
-  expect(figure).toContain("stroke-dasharray");
+  expect(figure).not.toContain("stroke-dasharray");
   expect(figure).not.toContain("url(");
   // 区分のない既存の flow は Dagre のまま（group クラスを持たない）
   expect(text.slice(0, start)).not.toContain('class="group"');
@@ -504,8 +498,6 @@ test("根拠区分と提供状況は別の軸で、同じ文書に複数の提�
     const current = text.slice(text.indexOf('id="features"'), text.indexOf('id="proposed"'));
     for (const label of ["利用可能", "開発中", "不明"]) expect(current).toContain(label);
     expect(current).not.toContain("提案");
-    for (const label of ["コードで確認", "承認済み判断", "未確認"])
-      expect(current).toContain(label);
     expect(text).toContain("未調査");
   }
 });
@@ -916,4 +908,110 @@ test("confirmedOn は形式だけでなく実在する日付として検証す�
   // 境界の 1 つ手前: 月末の最終日と、うるう年のうるう日は通る。
   for (const ok of ["2026-02-28", "2026-04-30", "2024-02-29"])
     expect(validate(ok).code, ok).toBe(0);
+});
+
+// ---- 根拠の表示（ADR 0010） ----
+const KIND_WORDS = ["コードで確認", "承認済み判断", "推測", "未確認"];
+const closing = (text: string) =>
+  text.slice(text.indexOf('id="unconfirmed"'), text.indexOf('id="glossary"'));
+const bodyOf = (text: string) => text.replace(closing(text), "");
+
+test("public: 根拠区分の語・根拠の節・SVG の根拠ラベルと破線が出ない", () => {
+  const { r, text } = generate(model(), "public");
+  expect(r.code).toBe(0);
+  for (const w of KIND_WORDS) expect(text).not.toContain(w);
+  expect(text).not.toContain("根拠");
+  expect(text).not.toContain("<details");
+  expect(text).not.toContain("stroke-dasharray");
+  expect(text).not.toContain('class="badge">コード');
+});
+
+test("internal: 根拠は折りたたみで残り、図には根拠ラベルも破線もない", () => {
+  const { text } = generate(model(), "internal");
+  expect(text).toContain("<details><summary>根拠を表示</summary>");
+  expect(text).toContain("コードで確認");
+  const figure = text.slice(text.indexOf("<figure"), text.indexOf("</figure>"));
+  expect(figure).not.toContain("コードで確認");
+  expect(figure).not.toContain("stroke-dasharray");
+});
+
+test("推測と未確認の主張は本文と図に出ず、巻末に平文で出る（internal・public とも）", () => {
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(model(), audience);
+    const rest = closing(text);
+    expect(bodyOf(text)).not.toContain("承認者へ通知される。");
+    expect(rest).toContain("承認者へ通知される。");
+    expect(rest).not.toContain("badge");
+    expect(rest).not.toContain("<details");
+  }
+});
+
+test("区分が混在する主張は、確認した根拠が 1 件でもあれば本文に残る", () => {
+  const m = model({
+    evidence: [...evidence, { id: "E4", kind: "inferred" }],
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "請求書を提出する。",
+        flow: [
+          { text: "混在の手順。", evidence: ["E3", "E1"] },
+          { text: "推測だけの手順。", evidence: ["E4"] },
+        ],
+      },
+    ],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(m, audience);
+    expect(bodyOf(text)).toContain("混在の手順。");
+    expect(closing(text)).not.toContain("混在の手順。");
+    expect(bodyOf(text)).not.toContain("推測だけの手順。");
+    expect(closing(text)).toContain("推測だけの手順。");
+  }
+});
+
+test("承認済み判断だけの主張は確認した事実として本文に残る", () => {
+  const { text } = generate(model(), "public");
+  expect(bodyOf(text)).toContain("締め日前に限る。");
+  expect(closing(text)).not.toContain("締め日前に限る。");
+});
+
+test("全手順が外れた機能は、目的と注記を残し、図を出さない", () => {
+  const m = model({
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "請求書を提出する。",
+        flow: [{ text: "未確認の手順。", evidence: ["E3"] }],
+      },
+    ],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(m, audience);
+    expect(r.code).toBe(0);
+    const feature = text.slice(text.indexOf('id="feature-1"'), text.indexOf('id="conflicts"'));
+    expect(feature).toContain("請求書を提出する。");
+    expect(feature).toContain("確認できた手順はありません");
+    expect(feature).not.toContain("<figure");
+    expect(feature).not.toContain("未確認の手順。");
+    expect(closing(text)).toContain("未確認の手順。");
+  }
+});
+
+test("比較版: 確認できない変更点は本文から外れて巻末へ移り、public に根拠の語が出ない", () => {
+  const m = cmp(
+    [
+      change("added", "一括申請", ["E1"]),
+      { ...change("changed", "請求書の申請", ["E3", "B2"]), summary: "確認できない変更です。" },
+      { ...change("changed", "下書き保存", ["E1", "B1"]), summary: "混在の変更です。" },
+    ],
+    { evidence: [...cmpEvidence, { id: "B2", kind: "unverified", version: "baseline" }] },
+  );
+  const s = setup(m);
+  expect(cli("generate", s.file, "--audience", "public", "--out", s.out).code).toBe(0);
+  const text = readFileSync(join(s.out, `${COMMIT}-vs-${BASE}-public`, "index.html"), "utf8");
+  for (const w of KIND_WORDS) expect(text).not.toContain(w);
+  expect(bodyOf(text)).toContain("一括申請がadded");
+  expect(bodyOf(text)).toContain("混在の変更です。");
+  expect(bodyOf(text)).not.toContain("確認できない変更です。");
+  expect(closing(text)).toContain("確認できない変更です。");
 });
