@@ -260,7 +260,7 @@ test("必要な対応は手順の前に、例外は図の前に読める", () =>
     ...m.features[0],
     exceptions: [{ text: "締め日を過ぎたら経理に連絡する。", evidence: ["E2"] }],
   };
-  const { r, text } = generate({ ...m, features: [first] }, "public");
+  const { r, text } = generate({ ...m, conflicts: [], features: [first] }, "public");
   expect(r.code).toBe(0);
   const actions = text.indexOf("金額を確認する。");
   const exception = text.indexOf("締め日を過ぎたら経理に連絡する。");
@@ -1639,7 +1639,8 @@ const decisionTree = () => ({
   ],
 });
 const withDecision = (d: unknown, patch: Record<string, unknown> = {}) => {
-  const m = model(patch);
+  // 既定は食い違いなし（feature のない食い違いはガイド全体の対応を保留にするため）。
+  const m = model({ conflicts: [], ...patch });
   return { ...m, features: [{ ...m.features[0], decision: d }, m.features[1]] };
 };
 const rejectsDecision = (d: unknown, message: string) => {
@@ -2100,7 +2101,7 @@ test("public: 投影後に加わる固定の文言（見出し）に登録済み
   expect(existsSync(g.out)).toBe(false);
 });
 
-test("conflicts[].feature: 版つきの文書規則ではエラー、版なしでは警告のままで生成でき、保留は起きない", () => {
+test("conflicts[].feature: 版つきの文書規則ではエラー、版なしでは警告のままで生成でき、ガイド全体の対応が保留になる", () => {
   const bare = model().conflicts.map(({ feature: _, ...c }: Record<string, unknown>) => c);
   const strict = cli("validate", setup(model({ writingRules: "1", conflicts: bare })).file);
   expect(strict.code).toBe(1);
@@ -2112,8 +2113,39 @@ test("conflicts[].feature: 版つきの文書規則ではエラー、版なし�
   const v = cli("validate", loose.file);
   expect(v.code).toBe(0);
   expect(v.err).toContain("警告 model.conflicts[0].feature");
+  expect(v.err).toContain("ガイド全体の必要な対応を保留");
   const g = generate(model({ conflicts: bare }), "public");
   expect(g.r.code).toBe(0);
-  expect(g.text).toContain("金額を確認する。");
+  expect(g.text).not.toContain("金額を確認する。");
+  expect(g.text).toContain("必要な対応は確定していません");
   expect(g.text).toContain('id="conflict-notice"');
+});
+
+test("feature のない食い違いが 1 件でもあれば、全機能の対応・変更点・判断図の結果を保留にする", () => {
+  const named = { ...model().conflicts[0], feature: "請求書の申請" };
+  const bare = { ...model().conflicts[0], feature: undefined };
+  const base = withDecision(decisionTree(), { conflicts: [named, bare] });
+  const other = {
+    ...base.features[0],
+    name: "請求書の取消",
+    actions: [{ text: "取消理由を入力する。", evidence: ["E1"] }],
+  };
+  const input = { ...base, features: [base.features[0], other] };
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code).toBe(0);
+    expect(text).not.toContain("取消理由を入力する。");
+    expect(text).not.toContain("金額を確認する。");
+    expect(text).not.toContain("上長へ承認を依頼する。");
+    expect(text).toContain("対応: 必要な対応は確定していません");
+  }
+  const changed = cmp(
+    [{ ...change("changed", "請求書の取消", ["B1", "E1"]), action: "再申請する。" }],
+    {
+      conflicts: [bare],
+    },
+  );
+  const g = genCmp(changed, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("再申請する。");
 });

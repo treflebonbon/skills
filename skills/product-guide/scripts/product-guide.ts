@@ -739,7 +739,7 @@ function validate(input: Json): {
   const warnings: string[] = [];
   conflicts.forEach((c, i) => {
     if (c.feature) return;
-    const msg = `model.conflicts[${i}].feature: 食い違いが関わる機能名を書いてください（機能名は changes にだけある場合も可）。書かないと、その機能の必要な対応を保留にできません`;
+    const msg = `model.conflicts[${i}].feature: 食い違いが関わる機能名を書いてください（機能名は changes にだけある場合も可）。書かないと、どの機能が関わるか特定できないため、ガイド全体の必要な対応を保留にします`;
     if (writingRules) errors.push(msg);
     else warnings.push(`警告 ${msg}`);
   });
@@ -801,8 +801,11 @@ function project(m: Model, audience: Audience) {
     ...(x.group ? { group: x.group } : {}),
     ...cite(x.evidence),
   });
-  // 食い違いが feature で指された機能は、必要な対応を確定させない。
-  const held = new Set(m.conflicts.flatMap((c) => (c.feature ? [c.feature] : [])));
+  // 食い違いが feature で指された機能は、必要な対応を確定させない。feature のない食い違いが 1 件でもあれば、
+  // 関わる手順を特定できないので、ガイド全体で確定させない。
+  const named = new Set(m.conflicts.flatMap((c) => (c.feature ? [c.feature] : [])));
+  const holdAll = m.conflicts.some((c) => !c.feature);
+  const held = { has: (name: string) => holdAll || named.has(name) };
   // 確認した遷移だけを残す。図に出す状態は、残った遷移の端点と初期状態。残る遷移がなければ図を出さない。
   const statesView = (name: string, s: States) => {
     const kept = keep(
