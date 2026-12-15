@@ -17,7 +17,7 @@
   ],
   "glossary": [{ "term": "…", "meaning": "…" }],
   "unconfirmed": ["確認できていない事項"],
-  "conflicts": [{ "summary": "…", "code": <claim>, "decision": <claim> }],
+  "conflicts": [{ "summary": "…", "feature": "任意。食い違いが関わる機能名", "code": <claim>, "decision": <claim> }],
   "writingRules": "1",  // 任意。文書規則の版。指定すると違反がエラー、なければ警告（references/writing-rules.md）
   "features": [
     {
