@@ -61,22 +61,33 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function checkProse(text: string, fixed: string[]): string[] {
   const out: string[] = [];
   // 括弧・引用符・識別子の中身は画面の原文として除外する（中の句点でも文を分けない）。
-  const prose = text.replace(/`[^`]*`/g, "").replace(/[「『（(“"][^」』）)”"]*[」』）)”"]/g, "");
+  // 括弧は入れ子でも対応を取り、最も内側から順に外へ取り除く。閉じていない括弧はそのまま残す。
+  let prose = text.replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "");
+  for (let prev = ""; prev !== prose;) {
+    prev = prose;
+    prose = prose.replace(/[「『（(“][^「『（(“」』）)”]*[」』）)”]/g, "");
+  }
   const ordered = [...fixed].sort((a, b) => b.length - a.length);
-  for (const sentence of prose.split(/[。！？!?\n]/)) {
+  // 操作名と用語集の語は、長さ・曖昧語の検査の前に取り除く（writing-rules.md）。
+  const rest = ordered.reduce((t, f) => t.split(f).join(""), prose);
+  for (const sentence of rest.split(/[。！？!?\n]/)) {
     const len = width(sentence.trim());
     if (len > WRITING.maxSentence)
       out.push(`1 文が ${len} 字です（${WRITING.maxSentence} 字以内）`);
   }
-  const rest = ordered.reduce((t, f) => t.split(f).join(""), prose);
   for (const w of WRITING.vague) if (rest.includes(w)) out.push(`曖昧語「${w}」があります`);
   const norm = [...prose].map(nfkc1).join("");
+  const ascii = /[A-Za-z0-9]/;
   for (const f of ordered) {
     const key = [...f].map(nfkc1).join("").replace(new RegExp(SEP, "g"), "");
     if (!key) continue;
-    const re = new RegExp([...key].map(escRe).join(SEP) + SEP, "giu");
+    // 語の両端が英数字なら、別の英単語の途中（paid の id など）には一致させない。
+    // 末尾は長音「ー」だけを語の一部として取り込む（区切りの「・」「-」は次の語との境目）。
+    const before = ascii.test(key[0]) ? "(?<![A-Za-z0-9])" : "";
+    const after = ascii.test(key.at(-1)!) ? "(?![A-Za-z0-9])" : "";
+    const re = new RegExp(before + [...key].map(escRe).join(SEP) + "ー*" + after, "giu");
     for (const m of norm.matchAll(re)) {
-      const got = prose.slice(m.index, m.index + m[0].length).trimEnd();
+      const got = prose.slice(m.index, m.index + m[0].length);
       if (got !== f) out.push(`表記ゆれ「${got}」は「${f}」に統一します`);
     }
   }
@@ -265,6 +276,12 @@ function validate(input: Json): {
   const evidence: Evidence[] = [];
   const kindById = new Map<string, Kind>();
   const sideById = new Map<string, Side>();
+  // 対象版の主張が引ける根拠は、対象版のものだけ。
+  const targetOnly = (ids: string[], path: string) => {
+    for (const id of ids)
+      if (sideById.has(id) && sideById.get(id) !== "target")
+        err(path, `根拠 "${id}" は比較元のものです。対象版の主張には使えません`);
+  };
   arr(root.evidence, "model.evidence").forEach((v, i) => {
     const p = `model.evidence[${i}]`;
     const item = obj(
@@ -330,9 +347,7 @@ function validate(input: Json): {
         err(`${p}.group`, "業務区分は 1 段以上の文字列の配列である必要があります");
     }
     const ids = evidenceRefs(fields.evidence, `${p}.evidence`);
-    for (const id of ids)
-      if (sideById.has(id) && sideById.get(id) !== "target")
-        err(`${p}.evidence`, `根拠 "${id}" は比較元のものです。対象版の主張には使えません`);
+    targetOnly(ids, `${p}.evidence`);
     return {
       text: str(fields.text, `${p}.text`),
       evidence: ids,
@@ -378,9 +393,7 @@ function validate(input: Json): {
       ])
         if (n && !known.has(n)) err(`${q}.${k}`, `状態「${n}」は未定義の状態です`);
       const ids = evidenceRefs(t.evidence, `${q}.evidence`);
-      for (const id of ids)
-        if (sideById.has(id) && sideById.get(id) !== "target")
-          err(`${q}.evidence`, `根拠 "${id}" は比較元のものです。対象版の主張には使えません`);
+      targetOnly(ids, `${q}.evidence`);
       return {
         from,
         to,
@@ -642,9 +655,7 @@ function validate(input: Json): {
         err(`${p}.features[${j}]`, `機能「${n}」は proposed のため、ストーリーに載せられません`);
     });
     const ids = evidenceRefs(entry.evidence, `${p}.evidence`);
-    for (const id of ids)
-      if (sideById.has(id) && sideById.get(id) !== "target")
-        err(`${p}.evidence`, `根拠 "${id}" は比較元のものです。対象版の主張には使えません`);
+    targetOnly(ids, `${p}.evidence`);
     return {
       who: str(entry.who, `${p}.who`),
       purpose: str(entry.purpose, `${p}.purpose`),
@@ -672,6 +683,9 @@ function validate(input: Json): {
   const prose: [string, string][] = [
     ["model.title", title],
     ["model.summary", summary],
+    ...(["investigated", "notInvestigated"] as const).flatMap((k) =>
+      scope[k].map((t, i): [string, string] => [`model.scope.${k}[${i}]`, t]),
+    ),
     ...unconfirmed.map((t, i): [string, string] => [`model.unconfirmed[${i}]`, t]),
     ...glossary.map((g, i): [string, string] => [`model.glossary[${i}].meaning`, g.meaning]),
     ...conflicts.flatMap((c, i): [string, string][] => [
@@ -911,18 +925,21 @@ function leaks(m: Model, view: View): string[] {
     /\.(?:ts|js|mjs|py|md|json|tsx|rs|go)\b/,
   ];
   // 列挙値と日付は、利用者の自由記述ではなくスキルが定めた固定の値。登録済みの短い値（例: シンボル `i`）に
-  // 偶然一致して、正当な public の生成を妨げないよう、走査から除く。それ以外の項目は新しく足しても走査される。
-  const fixed = new Set(["audience", "availability", "status", "confirmedOn"]);
+  // 偶然一致して、正当な public の生成を妨げないよう、走査から除く。除くのは検証済みの項目の正確な位置だけで、
+  // 同じ名前の別の項目や、新しく足した項目は走査される。
+  const fixed =
+    /^出力\.(?:audience|(?:version|baseline)\.confirmedOn|changes\[\d+\]\.status|(?:current|proposed)\[\d+\]\.availability)$/;
   const found: string[] = [];
   const walk = (v: unknown, path: string) => {
     if (typeof v === "string") {
+      if (fixed.test(path)) return;
       for (const s of secrets)
         if (s.test(v)) found.push(`${path}: 登録済みの内部情報を含みます（${s.where}）`);
       for (const re of patterns)
         if (re.test(v)) found.push(`${path}: 内部情報の形式 ${re} に一致します`);
     } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
     else if (v && typeof v === "object")
-      for (const [k, x] of Object.entries(v)) if (!fixed.has(k)) walk(x, `${path}.${k}`);
+      for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
   };
   walk(view, "出力");
   return found;
@@ -957,7 +974,7 @@ nav li{margin-block:.375rem;line-height:1.55}
 figure.flow{margin:1rem 0}.diagram{overflow:auto;border:1px solid var(--line);padding:.5rem}.diagram:focus-visible{outline:3px solid var(--accent)}svg{display:block;max-width:none;color:var(--fg)}svg text{fill:var(--fg)}svg .node rect{fill:var(--bg);stroke:var(--fg);stroke-width:2}svg .node rect.initial{fill:none;stroke-width:1.5}svg .edge{fill:none;stroke:var(--fg);stroke-width:2}svg .head{fill:var(--fg)}svg .group rect{fill:none;stroke:var(--muted);stroke-width:2}figcaption{color:var(--muted)}
 @media print{details:not([open])::details-content{content-visibility:visible;display:block}body{background:#fff;color:#000;font-size:11pt;line-height:1.7}nav{position:static}a{color:inherit;text-decoration:none}main{max-width:none;padding:0}.skip{display:none}li,.box{break-inside:avoid}h2,h3,h4{break-after:avoid}.diagram{overflow:visible}svg{max-width:100%;height:auto}}`;
 
-// ---- 流れの図（Dagre） ----
+// ---- 流れ図（Dagre） ----
 const MAX_STEPS = 30; // これを超える流れは単純フローとして読めないので、配置せず失敗させる。
 const PX = 14; // 本文の文字サイズ（px）
 const textWidth = (s: string) =>
@@ -987,15 +1004,31 @@ const num = (name: string, n: number | undefined) =>
     : Math.round(n * 10) / 10;
 
 // 手順の枠の寸法と文言。Dagre と ELK.js の図で共有する。
-function stepBox(s: Step, i: number) {
-  const body = wrap(`${i + 1}. ${s.text}`, 280);
-  return {
-    body,
-    width: Math.max(...body.map(textWidth)) + 24,
-    height: body.length * 20 + 16,
-  };
-}
-type Box = ReturnType<typeof stepBox> & { initial?: boolean };
+const sized = (body: string[]) => ({
+  body,
+  width: Math.max(...body.map(textWidth)) + 24,
+  height: body.length * 20 + 16,
+});
+const boxOf = (text: string, max: number) => sized(wrap(text, max));
+const stepBox = (s: Step, i: number) => boxOf(`${i + 1}. ${s.text}`, 280);
+type Box = ReturnType<typeof sized> & { initial?: boolean };
+
+// ELK.js の layered 配置の共通設定。図の種類ごとに違うのは、向きと間隔だけ。
+const elkLayout = (
+  direction: "DOWN" | "RIGHT",
+  nodeGap: number,
+  layerGap: number,
+  nested = false,
+) => ({
+  "elk.algorithm": "layered",
+  "elk.direction": direction,
+  ...(nested ? { "elk.hierarchyHandling": "INCLUDE_CHILDREN" } : {}),
+  "elk.json.shapeCoords": "ROOT",
+  "elk.json.edgeCoords": "ROOT",
+  "elk.padding": "[top=16,left=16,bottom=16,right=16]",
+  "elk.spacing.nodeNode": String(nodeGap),
+  "elk.layered.spacing.nodeNodeBetweenLayers": String(layerGap),
+});
 
 function nodeSvg(
   name: string,
@@ -1028,7 +1061,7 @@ function edgeSvg(name: string, p: { x: number; y: number }[]) {
 
 // 図の種類ごとの読み上げ名。後続の図種は、ここへ 1 行足して使う。
 const KINDS = {
-  flow: "流れの図",
+  flow: "流れ図",
   story: "ストーリー図",
   states: "状態遷移図",
   decision: "判断図",
@@ -1037,7 +1070,7 @@ type DiagramKind = keyof typeof KINDS;
 type Box4 = { x: number; y: number; width: number; height: number };
 
 // 図の枠。外形（viewBox）は呼び出し側が全ノード・辺・ラベルから計算して渡す。alt は図と同じ内容の
-// 文章か表の HTML で、図の直後に併記する（流れの図は本文の手順リストが担うので渡さない）。
+// 文章か表の HTML で、図の直後に併記する（流れ図は本文の手順リストが担うので渡さない）。
 function figureSvg(
   kind: DiagramKind,
   name: string,
@@ -1106,7 +1139,7 @@ function flowDiagram(name: string, steps: Step[], id: string) {
   );
 }
 
-// ---- 入れ子の流れの図（ELK.js） ----
+// ---- 入れ子の流れ図（ELK.js） ----
 const MAX_GROUP_DEPTH = 4;
 type ElkNode = {
   id: string;
@@ -1268,16 +1301,7 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
   const root: ElkNode = {
     id: "root",
     children: [],
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "DOWN",
-      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      "elk.json.shapeCoords": "ROOT",
-      "elk.json.edgeCoords": "ROOT",
-      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
-      "elk.spacing.nodeNode": "24",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "36",
-    },
+    layoutOptions: elkLayout("DOWN", 24, 36, true),
   };
   const groups = new Map<string, string>();
   const edges: DiagramEdge[] = [];
@@ -1324,10 +1348,7 @@ async function storyDiagram(title: string, stories: View["stories"], id: string)
   const whos = [...new Set(stories.map((s) => s.who))];
   const feats = [...new Set(stories.flatMap((s) => s.features))];
   const boxes = new Map<string, Box>();
-  const box = (text: string) => {
-    const body = wrap(text, 200);
-    return { body, width: Math.max(...body.map(textWidth)) + 24, height: body.length * 20 + 16 };
-  };
+  const box = (text: string) => boxOf(text, 200);
   const group = (gid: string, label: string, ids: string[], texts: string[]): ElkNode => ({
     id: gid,
     layoutOptions: {
@@ -1343,16 +1364,7 @@ async function storyDiagram(title: string, stories: View["stories"], id: string)
   });
   const root: ElkNode = {
     id: "root",
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "RIGHT",
-      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      "elk.json.shapeCoords": "ROOT",
-      "elk.json.edgeCoords": "ROOT",
-      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
-      "elk.spacing.nodeNode": "24",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "60",
-    },
+    layoutOptions: elkLayout("RIGHT", 24, 60, true),
     children: [
       group(
         "gw",
@@ -1399,15 +1411,7 @@ async function stateDiagram(name: string, s: StatesView, id: string, table: stri
     s.names.map((n, i): [string, Box] => {
       const body = wrap(n, 200);
       if (n === s.initial) body.push("（初期状態）");
-      return [
-        `s${i}`,
-        {
-          body,
-          width: Math.max(...body.map(textWidth)) + 24,
-          height: body.length * 20 + 16,
-          initial: n === s.initial,
-        },
-      ];
+      return [`s${i}`, { ...sized(body), initial: n === s.initial }];
     }),
   );
   const nid = (n: string) => `s${s.names.indexOf(n)}`;
@@ -1418,15 +1422,7 @@ async function stateDiagram(name: string, s: StatesView, id: string, table: stri
       width: b.width,
       height: b.height,
     })),
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "DOWN",
-      "elk.json.shapeCoords": "ROOT",
-      "elk.json.edgeCoords": "ROOT",
-      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
-      "elk.spacing.nodeNode": "40",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "56",
-    },
+    layoutOptions: elkLayout("DOWN", 40, 56),
   };
   const edges = s.transitions.map((t) => ({
     from: nid(t.from),
@@ -1459,17 +1455,9 @@ async function decisionDiagram(
 ) {
   const boxes = new Map(
     nodes.map((n, i) => {
-      const body = wrap(
-        n.question !== undefined ? `質問: ${n.question}` : `対応: ${n.result}`,
-        280,
-      );
       return [
         `n${i}`,
-        {
-          body,
-          width: Math.max(...body.map(textWidth)) + 24,
-          height: body.length * 20 + 16,
-        },
+        boxOf(n.question !== undefined ? `質問: ${n.question}` : `対応: ${n.result}`, 280),
       ];
     }),
   );
@@ -1480,15 +1468,7 @@ async function decisionDiagram(
       width: boxes.get(`n${i}`)!.width,
       height: boxes.get(`n${i}`)!.height,
     })),
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "DOWN",
-      "elk.json.shapeCoords": "ROOT",
-      "elk.json.edgeCoords": "ROOT",
-      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
-      "elk.spacing.nodeNode": "24",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "48",
-    },
+    layoutOptions: elkLayout("DOWN", 24, 48),
   };
   const edges: DiagramEdge[] = nodes.flatMap((n, i) =>
     n.options.map((o) => ({ from: `n${i}`, to: `n${o.next}`, label: o.label })),
@@ -1590,7 +1570,7 @@ async function render(v: View): Promise<string> {
       ? `<h4>画面上の表記</h4><ul>${f.operations.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`
       : "") +
     (f.flow.length
-      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${figures.get(f)}`
+      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>流れ図</h4>${figures.get(f)}`
       : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
     (stateFigs.has(f) ? `<h4>状態遷移図</h4>${stateFigs.get(f)}` : "") +
     (f.decision ? `<h4>判断図</h4>${figures.get(f.decision)}` : "") +

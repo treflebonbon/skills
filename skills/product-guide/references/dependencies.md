@@ -4,14 +4,14 @@ CLI は Bun 1.4.4 以上で動きます。Bun は[公式手順](https://bun.com/
 
 ## 同梱する第三者コード
 
-| package                  | 版        | 用途                                                       | 供給元                                                                                           |
-| ------------------------ | --------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `@dagrejs/dagre`         | `3.1.3`   | 流れ（`flow`）の図の配置                                   | 公式 registry `https://registry.npmjs.org/`（2026-10-24 公開。lock に tarball URL と integrity） |
-| `elkjs`                  | `0.11.1`  | 入れ子の業務区分（`group`）を持つ流れの図の配置（EPL-2.0） | 公式 registry `https://registry.npmjs.org/`（2026-03-03 公開。lock に tarball URL と integrity） |
-| `@ast-grep/wasm`         | `0.51.0`  | TS/JS の構文上の根拠の収集                                 | 公式 registry（2026-10-15 公開。lock に tarball URL と integrity）                               |
-| `web-tree-sitter`        | `0.26.13` | 上記の実行基盤（WASM）                                     | 公式 registry（2026-08-23 公開）                                                                 |
-| `tree-sitter-typescript` | `0.23.2`  | TypeScript／TSX の文法（WASM）                             | 公式 registry（2024-11-11 公開）                                                                 |
-| `tree-sitter-javascript` | `0.25.0`  | JavaScript の文法（WASM）                                  | 公式 registry（2025-09-01 公開）                                                                 |
+| package                  | 版        | 用途                                                     | 供給元                                                                                           |
+| ------------------------ | --------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `@dagrejs/dagre`         | `3.1.3`   | 流れ（`flow`）の図の配置                                 | 公式 registry `https://registry.npmjs.org/`（2026-10-24 公開。lock に tarball URL と integrity） |
+| `elkjs`                  | `0.11.1`  | 入れ子の業務区分（`group`）を持つ流れ図の配置（EPL-2.0） | 公式 registry `https://registry.npmjs.org/`（2026-03-03 公開。lock に tarball URL と integrity） |
+| `@ast-grep/wasm`         | `0.51.0`  | TS/JS の構文上の根拠の収集                               | 公式 registry（2026-10-15 公開。lock に tarball URL と integrity）                               |
+| `web-tree-sitter`        | `0.26.13` | 上記の実行基盤（WASM）                                   | 公式 registry（2026-08-23 公開）                                                                 |
+| `tree-sitter-typescript` | `0.23.2`  | TypeScript／TSX の文法（WASM）                           | 公式 registry（2024-11-11 公開）                                                                 |
+| `tree-sitter-javascript` | `0.25.0`  | JavaScript の文法（WASM）                                | 公式 registry（2025-09-01 公開）                                                                 |
 
 - ast-grep は **WASM 版**（`@ast-grep/wasm`）を使います。ネイティブ binary（`@ast-grep/napi`・CLI）はプラットフォーム別に 9 種類（各 7〜9 MB）あり、全てを同梱すると約 70 MB になるため採りません。WASM 版は OS・CPU に依存せず、同梱は `vendor/ast-grep/` の約 5.7 MB です。`@ast-grep/wasm` は license ファイルを同梱しないため、上流の LICENSE（MIT）の控えを `references/ast-grep-wasm.LICENSE` に置き、notice へ取り込みます。
 - Bun は `.wasm` の ESM import に対応しないため、`scripts/collect-evidence.ts` が `WebAssembly.Instance` で読み込みます。`vendor/ast-grep/wasm_bg.js` は `web-tree-sitter` の import 先を同梱ファイルへ向ける 1 か所だけ書き換えています（`scripts/vendor.ts` の `ASSETS`）。
