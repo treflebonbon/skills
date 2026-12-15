@@ -1204,6 +1204,36 @@ test("文書規則: 表記ゆれを検出する", () => {
   expect(cli("validate", setup(m("ユーザーが押す。")).file).code).toBe(0);
 });
 
+test("文書規則: 空白を含む用語の直後の空白を表記ゆれと見なさない", () => {
+  const m = model({
+    writingRules: "1",
+    glossary: [{ term: "release PR", meaning: "次の版の PR です。" }],
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "目的です。",
+        flow: [{ text: "release PR を作る。release PR は自動で作る。", evidence: ["E1"] }],
+      },
+    ],
+  });
+  expect(cli("validate", setup(m).file).err).toBe("");
+});
+
+test("図の折返しは英数字の語を途中で割らない", () => {
+  const m = model({
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "目的です。",
+        flow: [{ text: `${"あ".repeat(16)}Conventional Commits を使う。`, evidence: ["E1"] }],
+      },
+    ],
+  });
+  const { text } = generate(m, "public");
+  expect(text).toMatch(/<text[^>]*>Conventional/);
+  expect(text).not.toMatch(/<text[^>]*>[^<]*Conv<\/text>/);
+});
+
 // ---- 食い違いの冒頭通知と断定的な対応の抑止（#233） ----
 const featureNames = (m: ReturnType<typeof model>) => m.features.map((f) => f.name);
 const withConflictOn = (feature: string) =>
