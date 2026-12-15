@@ -1187,3 +1187,138 @@ test("調査範囲は、調べた範囲と調べていない範囲を同じ節�
     expect(block).toContain("請求書の取消");
   }
 });
+
+// ---- 状態遷移図（states） ----
+const statesOf = (patch: Record<string, unknown> = {}) => ({
+  initial: "下書き",
+  names: ["下書き", "申請中", "承認済み"],
+  transitions: [
+    { from: "下書き", to: "申請中", operation: "申請する", evidence: ["E1"] },
+    { from: "申請中", to: "下書き", operation: "差し戻す", evidence: ["E1"] },
+    { from: "申請中", to: "下書き", operation: "取り下げる", evidence: ["E2"] },
+    { from: "申請中", to: "申請中", operation: "再通知する", evidence: ["E1"] },
+    { from: "申請中", to: "承認済み", operation: "承認する", evidence: ["E1"] },
+  ],
+  ...patch,
+});
+const withStates = (states: unknown) => {
+  const m = model();
+  (m.features[0] as Record<string, unknown>).states = states;
+  return m;
+};
+const stateFigure = (text: string) => {
+  const i = text.indexOf("状態遷移図");
+  return i < 0 ? "" : text.slice(i, text.indexOf("</figure>", i));
+};
+
+test("states: 操作のラベル付きの状態遷移図と遷移表が出て、同じ状態間の複数遷移と自己ループも欠けない", () => {
+  const { r, text } = generate(withStates(statesOf()), "internal");
+  expect(r.code).toBe(0);
+  const fig = stateFigure(text);
+  for (const op of ["申請する", "差し戻す", "取り下げる", "再通知する", "承認する"])
+    expect((fig.match(new RegExp(op, "g")) ?? []).length).toBeGreaterThanOrEqual(2); // 図と表
+  expect(fig.match(/<polyline class="edge"/g)?.length).toBe(5);
+  expect(fig).toContain("<table");
+  expect(fig).toContain('class="initial"');
+});
+
+test("states: 初期状態は色だけに頼らず、枠の形でも区別される", () => {
+  const { text } = generate(withStates(statesOf()), "internal");
+  expect(stateFigure(text).match(/class="initial"/g)?.length).toBe(1);
+});
+
+test("states のない機能には状態遷移図が出ない", () => {
+  const { text } = generate(model(), "internal");
+  expect(text).not.toContain("状態遷移図");
+});
+
+test("states: 同じ入力から同じ HTML が出る", () => {
+  const a = generate(withStates(statesOf()), "internal").text;
+  const b = generate(withStates(statesOf()), "internal").text;
+  expect(a).toBe(b);
+});
+
+test("states: public は根拠を出さず、internal は根拠を折りたたみで残す", () => {
+  const pub = generate(withStates(statesOf()), "public").text;
+  expect(pub).not.toContain("submit.ts");
+  expect(stateFigure(pub)).toContain("申請する");
+  const int = generate(withStates(statesOf()), "internal").text;
+  expect(stateFigure(int)).toContain("根拠を表示");
+});
+
+test("states: 推測と未確認の遷移は図と表に出ず、巻末へ回る", () => {
+  const s = statesOf({
+    transitions: [
+      { from: "下書き", to: "申請中", operation: "申請する", evidence: ["E1"] },
+      { from: "申請中", to: "承認済み", operation: "自動承認する", evidence: ["E3"] },
+    ],
+  });
+  const { text } = generate(withStates(s), "public");
+  expect(stateFigure(text)).not.toContain("自動承認する");
+  expect(text).toContain("自動承認する");
+});
+
+test("states: public で遷移の自由記述や状態名に内部情報があれば拒否し、成果物を残さない", () => {
+  for (const s of [
+    statesOf({
+      transitions: [
+        { from: "下書き", to: "申請中", operation: "src/invoice/submit.ts", evidence: ["E1"] },
+      ],
+    }),
+    statesOf({ initial: `x ${COMMIT}`, names: ["申請中", `x ${COMMIT}`] }),
+  ]) {
+    const { r, html } = generate(withStates(s), "public");
+    expect(r.code).toBe(1);
+    expect(existsSync(html)).toBe(false);
+  }
+});
+
+test("states: validate は不正な構造を拒否する", () => {
+  const bad: [string, unknown][] = [
+    ["重複", statesOf({ names: ["下書き", "下書き", "申請中", "承認済み"] })],
+    [
+      "未定義",
+      statesOf({
+        transitions: [
+          { from: "下書き", to: "存在しない", operation: "申請する", evidence: ["E1"] },
+        ],
+      }),
+    ],
+    ["初期状態", statesOf({ initial: "存在しない" })],
+    ["initial", (({ initial: _i, ...rest }) => rest)(statesOf())],
+    ["遷移", statesOf({ transitions: [] })],
+    [
+      "規模",
+      statesOf({ names: Array.from({ length: 31 }, (_, i) => `状態${i}`), initial: "状態0" }),
+    ],
+    [
+      "規模",
+      statesOf({
+        transitions: Array.from({ length: 61 }, () => ({
+          from: "下書き",
+          to: "申請中",
+          operation: "申請する",
+          evidence: ["E1"],
+        })),
+      }),
+    ],
+  ];
+  for (const [reason, s] of bad) {
+    const r = cli("validate", setup(withStates(s)).file);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(reason);
+    const g = generate(withStates(s), "internal");
+    expect(g.r.code).toBe(1);
+    expect(existsSync(g.out)).toBe(false);
+  }
+});
+
+test("states: 比較元の根拠は対象版の遷移に使えない", () => {
+  const input = cmp([change("added", "請求書の申請", ["E1"])]);
+  (input.features[0] as Record<string, unknown>).states = statesOf({
+    transitions: [{ from: "下書き", to: "申請中", operation: "申請する", evidence: ["B1"] }],
+  });
+  const r = cli("validate", setup(input).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("比較元");
+});
