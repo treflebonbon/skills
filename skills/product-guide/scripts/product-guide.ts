@@ -125,7 +125,7 @@ type Model = {
   evidence: Evidence[];
   glossary: { term: string; meaning: string }[];
   unconfirmed: string[];
-  conflicts: { summary: string; code: Claim; decision: Claim }[];
+  conflicts: { summary: string; feature?: string; code: Claim; decision: Claim }[];
   features: Feature[];
   writingRules?: string;
 };
@@ -313,14 +313,21 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
   const unconfirmed = strs(root.unconfirmed, "model.unconfirmed", true);
   const conflicts = arr(root.conflicts, "model.conflicts", true).map((v, i) => {
     const p = `model.conflicts[${i}]`;
-    const entry = obj(v, p, ["summary", "code", "decision"], ["summary", "code", "decision"]) ?? {};
+    const entry =
+      obj(v, p, ["summary", "feature", "code", "decision"], ["summary", "code", "decision"]) ?? {};
     const code = claim(entry.code, `${p}.code`);
     const decision = claim(entry.decision, `${p}.decision`);
     if (!code.evidence.some((id) => kindById.get(id) === "code-verified"))
       err(`${p}.code`, "コード側の主張には code-verified の根拠が必要です");
     if (!decision.evidence.some((id) => kindById.get(id) === "approved-decision"))
       err(`${p}.decision`, "業務判断側の主張には approved-decision の根拠が必要です");
-    return { summary: str(entry.summary, `${p}.summary`), code, decision };
+    const feature = entry.feature === undefined ? undefined : str(entry.feature, `${p}.feature`);
+    return {
+      summary: str(entry.summary, `${p}.summary`),
+      ...(feature ? { feature } : {}),
+      code,
+      decision,
+    };
   });
 
   const SIDE_LABEL: Record<Side, string> = { target: "対象版", baseline: "比較元" };
@@ -405,6 +412,11 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
     };
   });
 
+  conflicts.forEach((c, i) => {
+    if (c.feature && !features.some((f) => f.name === c.feature))
+      err(`model.conflicts[${i}].feature`, `機能「${c.feature}」は model.features にありません`);
+  });
+
   const proposedNames = new Set(
     features.filter((f) => f.availability === "proposed").map((f) => f.name),
   );
@@ -473,6 +485,8 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
 }
 
 // ---- 投影 ----
+const HELD_ACTION =
+  "必要な対応は確定していません。巻末の「コードと業務判断の食い違い」を確認してください。";
 // 出力に渡す項目だけを新しいデータへ写す。public は根拠・コミット ID を含めない。
 function project(m: Model, audience: Audience) {
   const internal = audience === "internal";
@@ -496,6 +510,8 @@ function project(m: Model, audience: Audience) {
     ...(x.group ? { group: x.group } : {}),
     ...cite(x.evidence),
   });
+  // 食い違いが feature で指された機能は、必要な対応を確定させない。
+  const held = new Set(m.conflicts.flatMap((c) => (c.feature ? [c.feature] : [])));
   const feature = (f: Feature) => {
     const claims = (xs: Claim[]) => keep(xs, (x) => `${f.name}: ${x.text}`).map(claim);
     return {
@@ -507,7 +523,8 @@ function project(m: Model, audience: Audience) {
       conditions: claims(f.conditions),
       exceptions: claims(f.exceptions),
       constraints: claims(f.constraints),
-      actions: claims(f.actions),
+      actions: held.has(f.name) ? [] : claims(f.actions),
+      held: held.has(f.name),
     };
   };
   const changes = keep(m.changes, (x) => `${x.feature}: ${x.who} ${x.summary}`).map((x) => ({
@@ -515,7 +532,7 @@ function project(m: Model, audience: Audience) {
     status: x.status,
     who: x.who,
     summary: x.summary,
-    action: x.action,
+    action: held.has(x.feature) ? HELD_ACTION : x.action,
     ...cite(x.evidence),
   }));
   const current = m.features.filter((f) => f.availability !== "proposed").map(feature);
@@ -1003,7 +1020,7 @@ async function render(v: View): Promise<string> {
     items.length ? `<h4>${label}</h4>${list("ul", items)}` : "";
   const feature = (f: F, id: string) =>
     `<section id="${id}"><h3><a href="#${id}">${esc(f.name)}</a><span class="badge">${AVAIL_LABEL[f.availability]}</span></h3><p>${esc(f.purpose)}</p>` +
-    section("必要な対応", f.actions) +
+    (f.held ? `<h4>必要な対応</h4><p>${HELD_ACTION}</p>` : section("必要な対応", f.actions)) +
     section("条件", f.conditions) +
     section("制約", f.constraints) +
     (f.operations.length
@@ -1047,6 +1064,7 @@ async function render(v: View): Promise<string> {
 <body><a class="skip" href="#main">本文へ移動</a><main id="main" tabindex="-1">
 <header><h1>${esc(v.title)}</h1><p>${esc(v.summary)}</p>
 <p class="muted">対象版: ${ver}${internal && v.version.commit ? ` / コミット <code>${esc(v.version.commit)}</code>` : ""}</p></header>
+${v.conflicts.length ? `<div class="box" id="conflict-notice"><strong>注意</strong><p>コードと業務判断の食い違いが ${v.conflicts.length} 件あります。詳しくは巻末の<a href="#conflicts">「コードと業務判断の食い違い」</a>を確認してください。</p></div>` : ""}
 <nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>
 ${changes}
 <section id="scope"><h2><a href="#scope">調査範囲</a></h2><h3>調査した機能</h3><ul>${v.scope.investigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul><h3>未調査</h3>${notInv}</section>
