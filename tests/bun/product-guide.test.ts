@@ -917,3 +917,75 @@ test("confirmedOn は形式だけでなく実在する日付として検証す�
   for (const ok of ["2026-02-28", "2026-04-30", "2024-02-29"])
     expect(validate(ok).code, ok).toBe(0);
 });
+
+// ---- 文書規則 ----
+const ok60 = "あ".repeat(60) + "。";
+const ng61 = "あ".repeat(61) + "。";
+const withSummary = (summary: string, rules = true) =>
+  model({ summary, ...(rules ? { writingRules: "1" } : {}) });
+
+test("文書規則: 版ありは 60 字を通し 61 字をエラーにする", () => {
+  const s60 = setup(withSummary(ok60));
+  expect(cli("validate", s60.file).code).toBe(0);
+  const s61 = setup(withSummary(ng61));
+  const r = cli("validate", s61.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("model.summary");
+  expect(r.err).toContain("61");
+});
+
+test("文書規則: 全角 1・半角英数 0.5 で数える", () => {
+  const half = "a".repeat(120) + "。"; // 60 字
+  expect(cli("validate", setup(withSummary(half)).file).code).toBe(0);
+  expect(cli("validate", setup(withSummary("a".repeat(122) + "。")).file).code).toBe(1);
+});
+
+test("文書規則: 版なしは同じ違反でも生成でき、警告が出る", () => {
+  const g = generate(withSummary(ng61, false), "internal");
+  expect(g.r.code).toBe(0);
+  expect(g.r.err).toContain("警告");
+  expect(g.r.err).toContain("model.summary");
+  expect(cli("validate", setup(withSummary(ng61, false)).file).err).toContain("警告");
+});
+
+test("文書規則: 版の値は 1 のみ", () => {
+  expect(cli("validate", setup(model({ writingRules: "2" })).file).code).toBe(1);
+});
+
+test("文書規則: 曖昧語は執筆した文章だけで検出する", () => {
+  const bad = cli("validate", setup(withSummary("適宜、設定を確認する。")).file);
+  expect(bad.code).toBe(1);
+  expect(bad.err).toContain("適宜");
+  for (const v of ["基本的に使う。", "遅れる場合がある。", "請求書などを送る。"])
+    expect(cli("validate", setup(withSummary(v)).file).code).toBe(1);
+  // 括弧・引用符・操作名・用語は除外。括弧内の句点で文は分かれない。
+  const good = model({
+    writingRules: "1",
+    summary: "画面に「適宜。など」と出る。`など` は識別子です。",
+    glossary: [{ term: "基本的に", meaning: "用語の定義です。" }],
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "「申請など」を押す。",
+        operations: ["申請など"],
+        flow: [{ text: "申請などを押す。基本的にを確認する。", evidence: ["E1"] }],
+      },
+    ],
+  });
+  expect(cli("validate", setup(good).file).err).toBe("");
+});
+
+test("文書規則: 表記ゆれを検出する", () => {
+  const m = (text: string) =>
+    model({
+      writingRules: "1",
+      glossary: [{ term: "ユーザー", meaning: "利用者です。" }],
+      features: [
+        { name: "請求書の申請", purpose: "目的です。", flow: [{ text, evidence: ["E1"] }] },
+      ],
+    });
+  const r = cli("validate", setup(m("ユーザが押す。")).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("ユーザー");
+  expect(cli("validate", setup(m("ユーザーが押す。")).file).code).toBe(0);
+});

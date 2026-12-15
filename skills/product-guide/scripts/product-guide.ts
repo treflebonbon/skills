@@ -38,6 +38,52 @@ const isDate = (s: string) => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 };
 
+// 文書規則（references/writing-rules.md）の閾値。ここだけを変える。
+const WRITING = {
+  version: "1",
+  maxSentence: 60,
+  vague: ["適宜", "など", "場合がある", "基本的に"],
+};
+const SEP = "[\\s・･\\-ー_]*"; // 表記ゆれとして無視する区切り
+
+// 全角を 1、半角（ASCII・半角カナ）を 0.5 と数える。
+const width = (s: string) =>
+  [...s].reduce((n, c) => {
+    const x = c.codePointAt(0) ?? 0;
+    return n + (x <= 0x7f || (x >= 0xff61 && x <= 0xff9f) ? 0.5 : 1);
+  }, 0);
+const nfkc1 = (c: string) => {
+  const n = c.normalize("NFKC");
+  return n.length === c.length ? n : c;
+};
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// 執筆した文章 1 件を検査して違反の文言を返す。fixed は操作名と用語集の語（原文のまま固定）。
+function checkProse(text: string, fixed: string[]): string[] {
+  const out: string[] = [];
+  // 括弧・引用符・識別子の中身は画面の原文として除外する（中の句点でも文を分けない）。
+  const prose = text.replace(/`[^`]*`/g, "").replace(/[「『（(“"][^」』）)”"]*[」』）)”"]/g, "");
+  const ordered = [...fixed].sort((a, b) => b.length - a.length);
+  for (const sentence of prose.split(/[。！？!?\n]/)) {
+    const len = width(sentence.trim());
+    if (len > WRITING.maxSentence)
+      out.push(`1 文が ${len} 字です（${WRITING.maxSentence} 字以内）`);
+  }
+  const rest = ordered.reduce((t, f) => t.split(f).join(""), prose);
+  for (const w of WRITING.vague) if (rest.includes(w)) out.push(`曖昧語「${w}」があります`);
+  const norm = [...prose].map(nfkc1).join("");
+  for (const f of ordered) {
+    const key = [...f].map(nfkc1).join("").replace(new RegExp(SEP, "g"), "");
+    if (!key) continue;
+    const re = new RegExp([...key].map(escRe).join(SEP) + SEP, "giu");
+    for (const m of norm.matchAll(re)) {
+      const got = prose.slice(m.index, m.index + m[0].length);
+      if (got !== f) out.push(`表記ゆれ「${got}」は「${f}」に統一します`);
+    }
+  }
+  return out;
+}
+
 type Json = unknown;
 type Rec = Record<string, unknown>;
 type Claim = { text: string; evidence: string[]; group?: string[] };
@@ -82,10 +128,11 @@ type Model = {
   unconfirmed: string[];
   conflicts: { summary: string; code: Claim; decision: Claim }[];
   features: Feature[];
+  writingRules?: string;
 };
 
 // ---- 検証 ----
-function validate(input: Json): { errors: string[]; model?: Model } {
+function validate(input: Json): { errors: string[]; warnings?: string[]; model?: Model } {
   const errors: string[] = [];
   const err = (path: string, msg: string) => {
     errors.push(`${path}: ${msg}`);
@@ -146,6 +193,7 @@ function validate(input: Json): { errors: string[]; model?: Model } {
       "unconfirmed",
       "conflicts",
       "features",
+      "writingRules",
     ],
     ["title", "summary", "target", "scope", "evidence", "features"],
   );
@@ -369,9 +417,45 @@ function validate(input: Json): { errors: string[]; model?: Model } {
       );
   });
 
-  if (errors.length) return { errors };
+  // 文書規則。版の指定があれば違反はエラー、なければ警告。
+  let writingRules: string | undefined;
+  if (root.writingRules !== undefined) {
+    writingRules = str(root.writingRules, "model.writingRules");
+    if (writingRules && writingRules !== WRITING.version)
+      err("model.writingRules", `規則の版は "${WRITING.version}" のみ対応です`);
+  }
+  const fixed = [...glossary.map((g) => g.term), ...features.flatMap((f) => f.operations)];
+  const prose: [string, string][] = [
+    ["model.title", title],
+    ["model.summary", summary],
+    ...unconfirmed.map((t, i): [string, string] => [`model.unconfirmed[${i}]`, t]),
+    ...glossary.map((g, i): [string, string] => [`model.glossary[${i}].meaning`, g.meaning]),
+    ...conflicts.flatMap((c, i): [string, string][] => [
+      [`model.conflicts[${i}].summary`, c.summary],
+      [`model.conflicts[${i}].code`, c.code.text],
+      [`model.conflicts[${i}].decision`, c.decision.text],
+    ]),
+    ...changes.flatMap((c, i): [string, string][] => [
+      [`model.changes[${i}].who`, c.who],
+      [`model.changes[${i}].summary`, c.summary],
+      [`model.changes[${i}].action`, c.action],
+    ]),
+    ...features.flatMap((f, i): [string, string][] => [
+      [`model.features[${i}].purpose`, f.purpose],
+      ...(["flow", "conditions", "exceptions", "constraints", "actions"] as const).flatMap((k) =>
+        f[k].map((c, j): [string, string] => [`model.features[${i}].${k}[${j}]`, c.text]),
+      ),
+    ]),
+  ];
+  const warnings: string[] = [];
+  for (const [path, text] of prose)
+    for (const msg of checkProse(text, fixed))
+      (writingRules ? errors : warnings).push(`${writingRules ? "" : "警告 "}${path}: ${msg}`);
+
+  if (errors.length) return { errors, warnings };
   return {
     errors,
+    warnings,
     model: {
       title,
       summary,
@@ -384,6 +468,7 @@ function validate(input: Json): { errors: string[]; model?: Model } {
       unconfirmed,
       conflicts,
       features,
+      writingRules,
     },
   };
 }
@@ -888,8 +973,9 @@ function load(path: string): Model {
   } catch (e) {
     return fail(1, `${path}: モデルを読めません（${(e as Error).message}）`);
   }
-  const { errors, model } = validate(json);
+  const { errors, warnings, model } = validate(json);
   if (!model) return fail(1, ...errors);
+  if (warnings?.length) console.error(warnings.join("\n"));
   return model;
 }
 
