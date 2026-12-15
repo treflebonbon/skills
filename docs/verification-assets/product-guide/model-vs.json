@@ -1,0 +1,604 @@
+{
+ "title": "リリースの流れ 利用ガイド",
+ "summary": "開発者と受入担当者が、変更を版へ反映し、リリースするまでの流れを説明します。",
+ "writingRules": "1",
+ "target": {
+  "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+  "versionName": "リリース 0.4.6 の次の統合ブランチ",
+  "confirmedOn": "2026-12-15"
+ },
+ "scope": {
+  "investigated": [
+   "PR タイトルの検査",
+   "release PR の自動作成",
+   "release PR の受入とリリース",
+   "CI の自動検査"
+  ],
+  "notInvestigated": [
+   "GitHub のリポジトリ設定（必須の承認数・必須のチェック）",
+   "release-please 本体の内部動作"
+  ]
+ },
+ "evidence": [
+  {
+   "id": "E1",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": "release-please-config.json",
+   "note": "bump-minor-pre-major と bump-patch-for-minor-pre-major が true。版の更新先 3 件を extra-files で指定"
+  },
+  {
+   "id": "E2",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": ".github/workflows/release-please.yml",
+   "note": "main への push で release-please-action を実行"
+  },
+  {
+   "id": "E3",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": ".github/workflows/pr-title.yml",
+   "symbol": "conventional-commits",
+   "note": "main 向けの PR の opened・edited・synchronize・reopened で実行"
+  },
+  {
+   "id": "E4",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": ".github/workflows/ci.yml",
+   "note": "pull_request（main 向け）で bun-cli・typescript-evidence・domain-modeling-studio・ui-grill-with-docs の 4 job を実行"
+  },
+  {
+   "id": "E5",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": "CHANGELOG.md",
+   "note": "節は Features と Bug Fixes だけ。#226〜#228 の docs コミットは 0.4.6 の範囲にあるが載っていない"
+  },
+  {
+   "id": "E6",
+   "kind": "approved-decision",
+   "note": "ADR-0001（accepted）。release PR を人が受入して merge する。PR タイトルは Conventional Commits。形式が違う変更は版の計算に入らない。tag は release PR の merge commit に付く"
+  },
+  {
+   "id": "E7",
+   "kind": "approved-decision",
+   "note": "GLOSSARY.md の release PR・受入・リリースの定義"
+  },
+  {
+   "id": "E8",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": ".release-please-manifest.json",
+   "note": "版は 0.4.6。git tag v0.4.6 は release PR（#179）の merge commit be872ec を指す"
+  },
+  {
+   "id": "E9",
+   "kind": "inferred",
+   "note": "release-please が既存の release PR を更新する動作は、このリポジトリのコードでは確かめていない"
+  },
+  {
+   "id": "E10",
+   "kind": "inferred",
+   "note": "ADR-0001 の検討案にある GitHub App の token への切替は、条件付きの将来の計画で、実装はない"
+  },
+  {
+   "id": "E11",
+   "kind": "code-verified",
+   "commit": "50a6206a021ac7fb5b4a074435a9fe6ce89a825a",
+   "path": "tests/bun/package-contract.test.ts",
+   "note": "版の場所 4 つが一致することと、release-please の設定が 4 つすべてを更新対象にすることを検査"
+  },
+  {
+   "id": "E12",
+   "kind": "approved-decision",
+   "note": "ADR-0001（accepted）の決定: CI はリリースの自動化、PR タイトルの検査、TypeScript 構文抽出の互換性検査を行う。Bats の一式は引き続きローカルで確認する"
+  },
+  {
+   "id": "B1",
+   "kind": "code-verified",
+   "version": "baseline",
+   "commit": "39e9d51afb30b99a16b3315230c7443569f50dea",
+   "path": ".github/workflows/ci.yml",
+   "note": "pull_request で bun-cli・typescript-evidence・domain-modeling-studio の 3 job"
+  }
+ ],
+ "glossary": [
+  {
+   "term": "release PR",
+   "meaning": "次の版の更新と変更履歴をまとめた PR です。"
+  },
+  {
+   "term": "受入",
+   "meaning": "release PR の head で、実 CLI の導入・呼出し・資源解決を人が確認することです。"
+  },
+  {
+   "term": "リリース",
+   "meaning": "受入が済んだ release PR を merge することです。"
+  }
+ ],
+ "unconfirmed": [
+  "GitHub のリポジトリ設定に、必須の承認数と必須のチェックがあるかどうかは、リポジトリのコードから確かめられません。"
+ ],
+ "conflicts": [
+  {
+   "summary": "CI が行う検査の範囲が、承認済みの決定とコードで異なります。",
+   "feature": "CI の自動検査",
+   "code": {
+    "text": "CI の workflow には 4 つの job があります。決定にない検査も含みます。",
+    "evidence": [
+     "E4"
+    ]
+   },
+   "decision": {
+    "text": "決定では、CI の検査はリリースの自動化、PR タイトルの検査、TypeScript 構文抽出の 3 つです。",
+    "evidence": [
+     "E12"
+    ]
+   }
+  }
+ ],
+ "stories": [
+  {
+   "who": "開発者",
+   "purpose": "自分の変更を次の版へ反映したい",
+   "features": [
+    "PR タイトルの検査",
+    "release PR の自動作成"
+   ],
+   "evidence": [
+    "E6",
+    "E7"
+   ]
+  },
+  {
+   "who": "受入担当者",
+   "purpose": "確認した版だけを公開したい",
+   "features": [
+    "release PR の受入とリリース",
+    "release PR の自動作成"
+   ],
+   "evidence": [
+    "E6",
+    "E7"
+   ]
+  },
+  {
+   "who": "リポジトリの保守者",
+   "purpose": "変更の品質を自動で保ちたい",
+   "features": [
+    "CI の自動検査",
+    "PR タイトルの検査"
+   ],
+   "evidence": [
+    "E4",
+    "E12"
+   ]
+  }
+ ],
+ "features": [
+  {
+   "name": "PR タイトルの検査",
+   "availability": "available",
+   "purpose": "PR タイトルを Conventional Commits の形式に保ちます。",
+   "operations": [],
+   "flow": [
+    {
+     "text": "作成者が、main 向けの PR を作ります。",
+     "evidence": [
+      "E3"
+     ]
+    },
+    {
+     "text": "検査 workflow が、PR タイトルを検査します。",
+     "evidence": [
+      "E3"
+     ]
+    },
+    {
+     "text": "作成者が、タイトルを編集します。検査は自動でもう一度走ります。",
+     "evidence": [
+      "E3"
+     ]
+    }
+   ],
+   "conditions": [
+    {
+     "text": "検査は main 向けの PR だけが対象です。",
+     "evidence": [
+      "E3"
+     ]
+    }
+   ],
+   "exceptions": [
+    {
+     "text": "タイトルの形式が違う変更は、版の計算に入りません。",
+     "evidence": [
+      "E6"
+     ]
+    }
+   ],
+   "constraints": [
+    {
+     "text": "squash merge では、PR タイトルがそのまま commit message になります。",
+     "evidence": [
+      "E6"
+     ]
+    }
+   ],
+   "actions": [
+    {
+     "text": "PR を作ったら、タイトルを Conventional Commits の形式にします。",
+     "evidence": [
+      "E6"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "release PR の自動作成",
+   "availability": "available",
+   "purpose": "main に入った変更から、次の版の release PR を自動で作ります。",
+   "operations": [
+    "chore(main): release <版>"
+   ],
+   "flow": [
+    {
+     "text": "開発者が、変更を main へ squash merge します。",
+     "group": [
+      "開発者"
+     ],
+     "evidence": [
+      "E2",
+      "E6"
+     ]
+    },
+    {
+     "text": "release-please が、main への push を検知します。",
+     "group": [
+      "自動処理"
+     ],
+     "evidence": [
+      "E2"
+     ]
+    },
+    {
+     "text": "release-please が、版と変更履歴を更新する release PR を作ります。",
+     "group": [
+      "自動処理"
+     ],
+     "evidence": [
+      "E6"
+     ]
+    }
+   ],
+   "conditions": [
+    {
+     "text": "版の更新先は 4 つの場所です。4 つは同じ版でなければなりません。",
+     "evidence": [
+      "E1",
+      "E11"
+     ]
+    }
+   ],
+   "exceptions": [
+    {
+     "text": "docs か chore だけの変更は、変更履歴に載りません。",
+     "evidence": [
+      "E5"
+     ]
+    },
+    {
+     "text": "feat か fix を main へ入れると、既にある release PR が更新されます。",
+     "evidence": [
+      "E9"
+     ]
+    }
+   ],
+   "constraints": [
+    {
+     "text": "版が 1.0 になる前は、破壊的変更で minor が、feat と fix で patch が上がります。",
+     "evidence": [
+      "E1"
+     ]
+    }
+   ],
+   "actions": [
+    {
+     "text": "版を手で上げません。release PR に任せます。",
+     "evidence": [
+      "E6"
+     ]
+    }
+   ],
+   "decision": {
+    "start": "q1",
+    "nodes": [
+     {
+      "id": "q1",
+      "question": {
+       "text": "PR タイトルは Conventional Commits の形式ですか。",
+       "evidence": [
+        "E6"
+       ]
+      },
+      "options": [
+       {
+        "label": "はい",
+        "next": "q2"
+       },
+       {
+        "label": "いいえ",
+        "next": "r1"
+       }
+      ]
+     },
+     {
+      "id": "r1",
+      "result": {
+       "text": "タイトルを直します。直さない変更は版の計算に入りません。",
+       "evidence": [
+        "E6"
+       ]
+      }
+     },
+     {
+      "id": "q2",
+      "question": {
+       "text": "変更に破壊的変更を含みますか。",
+       "evidence": [
+        "E1"
+       ]
+      },
+      "options": [
+       {
+        "label": "はい",
+        "next": "r2"
+       },
+       {
+        "label": "いいえ",
+        "next": "q3"
+       }
+      ]
+     },
+     {
+      "id": "r2",
+      "result": {
+       "text": "版が 1.0 になる前は、minor が上がります。",
+       "evidence": [
+        "E1"
+       ]
+      }
+     },
+     {
+      "id": "q3",
+      "question": {
+       "text": "変更の種類は feat か fix ですか。",
+       "evidence": [
+        "E5"
+       ]
+      },
+      "options": [
+       {
+        "label": "はい",
+        "next": "r3"
+       },
+       {
+        "label": "docs か chore",
+        "next": "r4"
+       }
+      ]
+     },
+     {
+      "id": "r3",
+      "result": {
+       "text": "patch が上がり、変更履歴に載ります。",
+       "evidence": [
+        "E1",
+        "E5"
+       ]
+      }
+     },
+     {
+      "id": "r4",
+      "result": {
+       "text": "変更履歴に載りません。この変更だけでは、版は上がりません。",
+       "evidence": [
+        "E5"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "release PR の受入とリリース",
+   "availability": "available",
+   "purpose": "受入が済んだ release PR を merge して、版を公開します。",
+   "operations": [],
+   "flow": [
+    {
+     "text": "受入担当者が、release PR の head で受入を行います。",
+     "group": [
+      "受入担当者"
+     ],
+     "evidence": [
+      "E7"
+     ]
+    },
+    {
+     "text": "受入担当者が、受入が済んだ release PR を merge します。",
+     "group": [
+      "受入担当者"
+     ],
+     "evidence": [
+      "E7"
+     ]
+    },
+    {
+     "text": "tag と GitHub release が、自動で作られます。",
+     "group": [
+      "自動処理"
+     ],
+     "evidence": [
+      "E6"
+     ]
+    }
+   ],
+   "conditions": [
+    {
+     "text": "受入が済んでいない release PR は、merge しません。",
+     "evidence": [
+      "E7"
+     ]
+    }
+   ],
+   "exceptions": [
+    {
+     "text": "tag は、受入した commit ではなく、release PR の merge commit に付きます。",
+     "evidence": [
+      "E6",
+      "E8"
+     ]
+    }
+   ],
+   "constraints": [],
+   "actions": [
+    {
+     "text": "受入の結果を記録してから、release PR を merge します。",
+     "evidence": [
+      "E7"
+     ]
+    }
+   ],
+   "states": {
+    "initial": "release PR なし",
+    "names": [
+     "release PR なし",
+     "release PR あり",
+     "受入済み",
+     "リリース済み"
+    ],
+    "transitions": [
+     {
+      "from": "release PR なし",
+      "to": "release PR あり",
+      "operation": "feat か fix を main へ merge する",
+      "evidence": [
+       "E2",
+       "E6"
+      ]
+     },
+     {
+      "from": "release PR あり",
+      "to": "release PR あり",
+      "operation": "feat か fix を main へ merge する",
+      "evidence": [
+       "E9"
+      ]
+     },
+     {
+      "from": "release PR あり",
+      "to": "受入済み",
+      "operation": "受入を行う",
+      "evidence": [
+       "E7"
+      ]
+     },
+     {
+      "from": "受入済み",
+      "to": "リリース済み",
+      "operation": "release PR を merge する",
+      "evidence": [
+       "E7",
+       "E8"
+      ]
+     },
+     {
+      "from": "リリース済み",
+      "to": "release PR あり",
+      "operation": "feat か fix を main へ merge する",
+      "evidence": [
+       "E2",
+       "E6"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "CI の自動検査",
+   "availability": "available",
+   "purpose": "PR ごとに、型検査と回帰検査を自動で行います。",
+   "operations": [],
+   "flow": [
+    {
+     "text": "作成者が、main 向けの PR を作るか、更新します。",
+     "evidence": [
+      "E4"
+     ]
+    },
+    {
+     "text": "CI が、4 つの job を実行します。",
+     "evidence": [
+      "E4"
+     ]
+    }
+   ],
+   "conditions": [],
+   "exceptions": [],
+   "constraints": [],
+   "actions": [
+    {
+     "text": "CI の job がすべて成功することを確認します。",
+     "evidence": [
+      "E4"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "GitHub App の token への切替",
+   "availability": "proposed",
+   "purpose": "release PR でも、他の workflow が走るようにします。",
+   "operations": [],
+   "flow": [
+    {
+     "text": "計画中です。実装はありません。",
+     "evidence": [
+      "E10"
+     ]
+    }
+   ]
+  }
+ ],
+ "baseline": {
+  "commit": "39e9d51afb30b99a16b3315230c7443569f50dea",
+  "versionName": "リリース 0.4.5",
+  "confirmedOn": "2026-12-15"
+ },
+ "changes": [
+  {
+   "feature": "CI の自動検査",
+   "status": "changed",
+   "who": "PR の作成者",
+   "summary": "検査の job が 3 つから 4 つになりました。",
+   "action": "新しい job の結果も確認してください。",
+   "evidence": [
+    "E4",
+    "B1"
+   ]
+  },
+  {
+   "feature": "release PR の自動作成",
+   "status": "unchanged",
+   "who": "開発者",
+   "summary": "流れに変更はありません。",
+   "action": "対応は不要です。",
+   "evidence": [
+    "E2"
+   ]
+  }
+ ]
+}

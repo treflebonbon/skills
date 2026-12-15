@@ -97,9 +97,16 @@ function checkProse(text: string, fixed: string[]): string[] {
     const before = ascii.test(key[0]) ? "(?<![A-Za-z0-9])" : "";
     const after = ascii.test(key.at(-1)!) ? "(?![A-Za-z0-9])" : "";
     const re = new RegExp(before + [...key].map(escRe).join(SEP) + "ー*" + after, "giu");
+    // 原文にそのまま現れる範囲（--help の先頭の -- を含む）は、区切りを除いた key の部分一致を表記ゆれにしない。
+    const exact: [number, number][] = [];
+    for (let i = prose.indexOf(f); i >= 0; i = prose.indexOf(f, i + 1))
+      exact.push([i, i + f.length]);
     for (const m of norm.matchAll(re)) {
-      const got = prose.slice(at[m.index][0], at[m.index + m[0].length - 1][1]);
-      if (got !== f) out.push(`表記ゆれ「${got}」は「${f}」に統一します`);
+      const from = at[m.index][0];
+      const to = at[m.index + m[0].length - 1][1];
+      const got = prose.slice(from, to);
+      if (got !== f && !exact.some(([a, b]) => a <= from && to <= b))
+        out.push(`表記ゆれ「${got}」は「${f}」に統一します`);
     }
   }
   return out;
@@ -168,6 +175,7 @@ type Model = {
   conflicts: {
     summary: string;
     feature?: string;
+    scope?: "out-of-scope";
     code: Claim;
     decision: Claim;
   }[];
@@ -427,7 +435,12 @@ function validate(input: Json): {
   const conflicts = arr(root.conflicts, "model.conflicts", true).map((v, i) => {
     const p = `model.conflicts[${i}]`;
     const entry =
-      obj(v, p, ["summary", "feature", "code", "decision"], ["summary", "code", "decision"]) ?? {};
+      obj(
+        v,
+        p,
+        ["summary", "feature", "scope", "code", "decision"],
+        ["summary", "code", "decision"],
+      ) ?? {};
     const code = claim(entry.code, `${p}.code`);
     const decision = claim(entry.decision, `${p}.decision`);
     if (!code.evidence.some((id) => kindById.get(id) === "code-verified"))
@@ -435,9 +448,17 @@ function validate(input: Json): {
     if (!decision.evidence.some((id) => kindById.get(id) === "approved-decision"))
       err(`${p}.decision`, "業務判断側の主張には approved-decision の根拠が必要です");
     const feature = entry.feature === undefined ? undefined : str(entry.feature, `${p}.feature`);
+    if (entry.scope !== undefined && entry.scope !== "out-of-scope")
+      err(`${p}.scope`, `"out-of-scope" だけを指定できます`);
+    if (entry.scope !== undefined && feature)
+      err(
+        `${p}.scope`,
+        "feature と同時には指定できません（対象外の食い違いには feature を書かない）",
+      );
     return {
       summary: str(entry.summary, `${p}.summary`),
       ...(feature ? { feature } : {}),
+      ...(entry.scope === "out-of-scope" ? { scope: "out-of-scope" as const } : {}),
       code,
       decision,
     };
@@ -738,8 +759,8 @@ function validate(input: Json): {
   ];
   const warnings: string[] = [];
   conflicts.forEach((c, i) => {
-    if (c.feature) return;
-    const msg = `model.conflicts[${i}].feature: 食い違いが関わる機能名を書いてください（機能名は changes にだけある場合も可）。書かないと、どの機能が関わるか特定できないため、ガイド全体の必要な対応を保留にします`;
+    if (c.feature || c.scope) return;
+    const msg = `model.conflicts[${i}].feature: 食い違いが関わる機能名を書いてください（機能名は changes にだけある場合も可。ガイドの対象外で見つけたものは scope: "out-of-scope" を書く）。書かないと、どの機能が関わるか特定できないため、ガイド全体の必要な対応を保留にします`;
     if (writingRules) errors.push(msg);
     else warnings.push(`警告 ${msg}`);
   });
@@ -804,7 +825,7 @@ function project(m: Model, audience: Audience) {
   // 食い違いが feature で指された機能は、必要な対応を確定させない。feature のない食い違いが 1 件でもあれば、
   // 関わる手順を特定できないので、ガイド全体で確定させない。
   const named = new Set(m.conflicts.flatMap((c) => (c.feature ? [c.feature] : [])));
-  const holdAll = m.conflicts.some((c) => !c.feature);
+  const holdAll = m.conflicts.some((c) => !c.feature && !c.scope);
   const held = { has: (name: string) => holdAll || named.has(name) };
   // 確認した遷移だけを残す。図に出す状態は、残った遷移の端点と初期状態。残る遷移がなければ図を出さない。
   const statesView = (name: string, s: States) => {
@@ -868,7 +889,9 @@ function project(m: Model, audience: Audience) {
     );
   };
   const feature = (f: Feature) => {
-    const claims = (xs: Claim[]) => keep(xs, (x) => `${f.name}: ${x.text}`).map(claim);
+    const claims = (xs: Claim[], label = (x: Claim) => `${f.name}: ${x.text}`) =>
+      keep(xs, label).map(claim);
+    const heldLabel = () => `${f.name}: 必要な対応（保留中・未確認）`;
     // 手順は、外れた位置に印を差し込む（前後の確認済みの手順を連続した流れに見せない）。全手順が外れたときは印も出さない。
     const flow = (xs: Claim[]) => {
       const out: (ReturnType<typeof claim> | typeof GAP)[] = [];
@@ -895,7 +918,8 @@ function project(m: Model, audience: Audience) {
       conditions: claims(f.conditions),
       exceptions: claims(f.exceptions),
       constraints: claims(f.constraints),
-      actions: held.has(f.name) ? [] : claims(f.actions),
+      // 保留中でも未確認の対応は巻末へ集める（本文には出さない）。
+      actions: held.has(f.name) ? (claims(f.actions, heldLabel), []) : claims(f.actions),
       held: held.has(f.name),
       states: f.states && statesView(f.name, f.states),
       decision: decision(f, held.has(f.name)),

@@ -17,7 +17,7 @@
   ],
   "glossary": [{ "term": "…", "meaning": "…" }],
   "unconfirmed": ["確認できていない事項"],
-  "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\" では必須、なければ任意（警告）", "code": <claim>, "decision": <claim> }],
+  "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\" では feature か scope が必須、どちらもなければ任意（警告）", "scope": "out-of-scope（任意。ガイドの対象外で見つけた食い違い。feature とは同時に書けない）", "code": <claim>, "decision": <claim> }],
   "writingRules": "1",  // 任意。文書規則の版。指定すると違反がエラー、なければ警告（references/writing-rules.md）
   "stories": [{ "who": "誰が", "purpose": "何のために", "features": ["使う機能名"], "evidence": ["E1"] }],  // 任意。ストーリー図
   "features": [
@@ -67,7 +67,7 @@
 - `evidence.kind` は `code-verified` / `approved-decision` / `inferred` / `unverified`。`code-verified` には `commit` と `path` が必須で、`commit` は対象版と一致する。
 - `stories`（任意）は、誰が・何のために・どの機能を使うかを、ガイド全体で一枚のストーリー図にする項目。各要素は `who`・`purpose`・`features`（1〜5 件の機能名）・`evidence`（1 件以上、対象版の根拠だけ）を持つ。`features` が指す機能は `model.features` に存在し、`proposed` でないものに限る。ストーリーは 20 件まで、図のノード（利用者と機能の重複を除いた数）は 30 個まで、辺（ストーリーと機能の組）は 60 本まで。超えると `validate` が拒否する。`who`・`purpose` は出力に渡る自由記述で、`public` では他の自由記述と同じ検査を受け、文書規則の対象でもある。根拠が `code-verified` か `approved-decision` を含まないストーリーは図と一覧から外れ、巻末の「確認できていない事項」に平文で出る。図は機能一覧の前に、同じ内容の一覧つきで出る。`stories` を持たないモデルには図も節も出ない。
 - 機能名（`features[].name`）は重複できない。重複は `validate` が拒否する。
-- `conflicts` のコード側は `code-verified`、業務判断側は `approved-decision` の根拠を含む。`feature` は、`writingRules: "1"` を指定したモデルでは必須で、書かないと `validate` がエラーにする（食い違いが関わる機能名を書く。機能が `changes` にだけあるときはその名前でよい）。`writingRules` がないモデルでは任意のままで、書かないと警告になる。`feature` のない食い違いが 1 件でもあると、関わる機能を特定できないため、ガイド全体の `actions`・`changes` の `action`・判断図の結果が保留になる（冒頭の通知と巻末の節は従来どおり出る）。機能名を書いた食い違いは、その機能だけを保留にする。版なしの既存モデルを壊さないために、必須にするのは版つきの規則だけである。判断図は木だけで、分岐の合流（複数の選択肢が同じノードへ進む形）は `validate` が拒否する。
+- `conflicts` のコード側は `code-verified`、業務判断側は `approved-decision` の根拠を含む。`feature` は、`writingRules: "1"` を指定したモデルでは、`scope: "out-of-scope"` と並ぶどちらか一方が必須で、どちらもないと `validate` がエラーにする（食い違いが関わる機能名を書く。機能が `changes` にだけあるときはその名前でよい）。ガイドの対象外の機能で見つけた食い違いは、`feature` を書かず `scope: "out-of-scope"` を書く。両方書く、または `out-of-scope` 以外の値を書くとエラーになる。対象外の食い違いは冒頭の件数と巻末の節には出るが、どの機能の対応も保留にしない。`writingRules` がないモデルでは任意のままで、書かないと警告になる。`feature` も `scope` もない食い違いが 1 件でもあると、関わる機能を特定できないため、ガイド全体の `actions`・`changes` の `action`・判断図の結果が保留になる（冒頭の通知と巻末の節は従来どおり出る）。機能名を書いた食い違いは、その機能だけを保留にする。版なしの既存モデルを壊さないために、必須にするのは版つきの規則だけである。判断図は木だけで、分岐の合流（複数の選択肢が同じノードへ進む形）は `validate` が拒否する。
 - `flow` の各手順には、任意の `group`（業務区分の入れ子。外側から内側の順の文字列配列で、1 段以上、4 段まで）を付けられる。`group` を持つ手順が 1 件でもある `flow` は、ELK.js が区分の枠で囲んで配置した SVG 図になり、手順リストにも区分が文字で出る。`group` を持たない `flow`（既存のモデル）は従来どおり Dagre の単純な図になる。`group` は出力に渡る自由記述なので、`public` では他の自由記述と同じ検査を受け、実装詳細を書かない。入れ子が 4 段を超える等で配置できなければ、Dagre と同じく「図の配置に失敗」で失敗する。
 - `flow` は番号付き手順リストと、同じ手順から Dagre で配置した SVG 図（文章説明付き）として表示する。1 件以上必要。手順が 30 件を超える等で配置できなければ、`generate` は「図の配置に失敗」で終了コード 1 になり、成果物を作らない（図を省いて生成しない）。
 - `evidence.version` は `target`（既定）か `baseline`。`target` の根拠の `commit` は対象版、`baseline` は比較元と一致する。機能・矛盾の主張は対象版の根拠だけを参照できる。

@@ -2152,3 +2152,92 @@ test("feature のない食い違いが 1 件でもあれば、全機能の対応
   expect(g.r.code).toBe(0);
   expect(g.text).not.toContain("再申請する。");
 });
+
+// ---- レビュー対応: 操作名の先頭区切り、対象外の食い違い、全体保留時の巻末（#239） ----
+test("文書規則: 先頭に区切りを持つ操作名の完全一致を表記ゆれと見なさない", () => {
+  for (const op of ["--help", "_id"]) {
+    const m = model({
+      ...STRICT,
+      features: [
+        {
+          name: "請求書の申請",
+          purpose: "目的です。",
+          operations: [op],
+          flow: [{ text: `${op} を指定する。`, evidence: ["E1"] }],
+        },
+      ],
+    });
+    const r = cli("validate", setup(m).file);
+    expect(r.err, op).toBe("");
+    expect(r.code, op).toBe(0);
+  }
+});
+
+const outOfScope = { ...model().conflicts[0], feature: undefined, scope: "out-of-scope" };
+
+test("対象外の食い違い: 比較元のない機能 A のモデルでも scope で記録でき、A の対応は保留にならない", () => {
+  const m = model({ ...STRICT, conflicts: [outOfScope] });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(m, audience);
+    expect(r.code, r.err).toBe(0);
+    expect(text).toContain("金額を確認する。");
+    expect(text).toContain("食い違いが 1 件あります");
+    expect(text).toContain('id="conflicts"');
+    expect(text).toContain("上限は 100 万円です。");
+  }
+  // 機能名つきの食い違いは、その機能だけを保留にする（対象外と併記しても他は保留にならない）。
+  const mixed = generate(
+    model({ ...STRICT, conflicts: [STRICT.conflicts[0], outOfScope] }),
+    "public",
+  );
+  expect(mixed.text).toContain("食い違いが 2 件あります");
+});
+
+test("対象外の食い違い: feature も scope もないものは全体保留のまま、両方あるか不正な scope はエラー", () => {
+  const bare = { ...model().conflicts[0], feature: undefined };
+  const held = generate(model({ conflicts: [outOfScope, bare] }), "public");
+  expect(held.r.code).toBe(0);
+  expect(held.text).not.toContain("金額を確認する。");
+  const strict = cli("validate", setup(model({ writingRules: "1", conflicts: [bare] })).file);
+  expect(strict.code).toBe(1);
+  expect(strict.err).toContain("out-of-scope");
+  const both = cli(
+    "validate",
+    setup(model({ writingRules: "1", conflicts: [{ ...outOfScope, feature: "請求書の申請" }] }))
+      .file,
+  );
+  expect(both.code).toBe(1);
+  expect(both.err).toContain("model.conflicts[0].scope");
+  for (const scope of ["other", ""]) {
+    const r = cli("validate", setup(model({ conflicts: [{ ...outOfScope, scope }] })).file);
+    expect(r.code, scope).toBe(1);
+    expect(r.err, scope).toContain("model.conflicts[0].scope");
+  }
+});
+
+test("全体保留でも、未確認の対応は保留中として巻末に残り、確認済みの対応は本文で保留のまま", () => {
+  const bare = { ...model().conflicts[0], feature: undefined };
+  const f = model().features[0];
+  const input = model({
+    conflicts: [bare],
+    features: [
+      {
+        ...f,
+        actions: [
+          { text: "未確認の操作を実行する。", evidence: ["E3"] },
+          { text: "金額を確認する。", evidence: ["E1"] },
+        ],
+      },
+    ],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code, r.err).toBe(0);
+    const tail = text.slice(text.indexOf('id="unconfirmed"'));
+    expect(tail).toContain("請求書の申請");
+    expect(tail).toContain("請求書の申請: 必要な対応（保留中・未確認）");
+    expect(text).not.toContain("未確認の操作を実行する。");
+    expect(text).not.toContain("金額を確認する。");
+    expect(text).toContain("必要な対応は確定していません");
+  }
+});

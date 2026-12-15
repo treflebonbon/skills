@@ -202,7 +202,7 @@ raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#�
 - 対象: 統合ブランチ `treflebonbon/fix-product-guide-cognitive` の先頭 `50a6206a021ac7fb5b4a074435a9fe6ce89a825a`。スクリプトの修正（下の「見つけて直した問題」）は、この記録と同じ変更に含まれる。
 - 実機能: このリポジトリの「リリースの流れ」。機能は 4 件（PR タイトルの検査、release PR の自動作成、release PR の受入とリリース、CI の自動検査）と、提案中の 1 件（GitHub App の token への切替）。根拠は `release-please-config.json`、workflow、`CHANGELOG.md`、`.release-please-manifest.json`、ADR-0001、`GLOSSARY.md`。判断図（release PR の自動作成）、状態遷移図（release PR の受入とリリース）、ストーリー図（3 件）は、実機能のデータで作った。補助の fixture は使っていない。
 - 実在の食い違い 1 件: ADR-0001 は CI の検査を 3 つと定めるが、`ci.yml` には 4 つの job がある。推測の主張（既存の release PR の更新）と、確認できない事項（リポジトリ設定）は、巻末の「確認できていない事項」へ回ることを確認した。
-- エージェントの実行: エージェントが `SKILL.md` だけを読んで、`collect-evidence`、モデルの手書き（`writingRules: "1"` 付き）、`validate`、`generate`（`internal` と `public`）、比較版（`baseline` は `v0.4.5`、`changes` 2 件）を通した。成果物は repo の外の `$HOME/product-guide-acceptance-230/`（`model.json`、`model-vs.json`、`out/`、`shots/`）に保管した。
+- エージェントの実行: エージェントが `SKILL.md` だけを読んで、`collect-evidence`、モデルの手書き（`writingRules: "1"` 付き）、`validate`、`generate`（`internal` と `public`）、比較版（`baseline` は `v0.4.5`、`changes` 2 件）を通した。実行に使ったモデルは `docs/verification-assets/product-guide/` の `model.json` と `model-vs.json` に収めた。生成物（`out/`、`shots/`）は repo の外の `$HOME/product-guide-acceptance-230/` に置いた。
 - 手段: `playwright-cli` の wrapper（Windows 側の headless Chrome）。wrapper は `file:` を拒否するため、127.0.0.1 の一時 HTTP サーバーから配信した。外部ネットワークは、127.0.0.1 以外の要求をすべて `abort` するルートで遮断し、読込みの要求は `index.html` の 1 件で外部 0 件だった。読込み後に offline にしても、目次の移動と図の表示は変わらなかった。
 - 確認済み:
   - 幅 320・375・1280・1440 の 4 幅 × 2 版 × 2 構成（単独と比較版）で、横スクロールなし。SVG 内の文字は viewBox と各ノードの枠に収まる（`getBBox` で計測）。
@@ -218,7 +218,21 @@ raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#�
   2. 図の折返しが英数字の語を途中で割った（`Conventional` が `Con` と `ventional` になる）。語ごと次の行へ送るようにした。
 - `SKILL.md` の修正: 他の言語に加えて、workflow・設定ファイル・文書の根拠も手で記録すること、`collect-evidence` がテストの名前を集めないことを足した。
 - 未確認（正直な記録）: Windows 側の Chrome に入っているフォントの一覧は取得しておらず、フォントの差し替えは CSS の指定による（実際に描画されたフォントの特定は未実施）。実際のブラウザのズーム操作、実際の印刷ダイアログ、Safari・Firefox・実機、スクリーンリーダー、コントラスト比の計測、日本語フォントが全くない環境は未確認。スクリーンショットは一部の幅と図だけを目視した（全 41 枚のうち、目視したのは 1280 幅の全体・各図・ダークモードの判断図・320 幅の機能の節・200% ズームの先頭）。
-- **依頼者による通読は未実施（依頼者の確認待ち）**。通読する出力は、図の折返しの修正（`09fb29b`）と、PR #239 のレビュー対応（`fix: address PR review feedback`）を含む生成器で、既存のモデルから作り直した `$HOME/product-guide-acceptance-230/out-r2/50a6206a021ac7fb5b4a074435a9fe6ce89a825a-internal/index.html` と `…-public/index.html`（比較版は `…-vs-39e9d51afb30b99a16b3315230c7443569f50dea-internal` と `…-public`）。モデルの対象版は `50a6206` のままで、生成器だけが新しい（作り直しの親は `e727dde`）。旧い出力 `out/` と `out-before-wrapfix/` は通読の対象外で、そのまま残す（CLI は既存の出力先を上書きしない）。上の幅・ズーム・印刷・フォントの確認は、旧い出力 `out/` に対する記録で、`out-r2/` では再実施していない。
+- **依頼者による通読は未実施（依頼者の確認待ち）**。通読する出力は、図の折返しの修正（`09fb29b`）と、PR #239 のレビュー対応を含む生成器で、既存のモデルから作り直したもの。依頼者は、この PR のブランチを checkout し、次のコマンドで自分で作り直せる（`<出力>` は空の directory）。
+
+```sh
+G="lib/bun/run run skills/product-guide/scripts/product-guide.ts"
+M=docs/verification-assets/product-guide
+$G validate $M/model.json
+$G generate $M/model.json --audience internal --out <出力>
+$G generate $M/model.json --audience public --out <出力>
+$G validate $M/model-vs.json
+$G generate $M/model-vs.json --audience internal --out <出力>
+$G generate $M/model-vs.json --audience public --out <出力>
+```
+
+出力は `<出力>/50a6206a021ac7fb5b4a074435a9fe6ce89a825a-internal/index.html` と `…-public/index.html`（比較版は `…-vs-39e9d51afb30b99a16b3315230c7443569f50dea-internal` と `…-public`）に出る。作成者の手元には同じ出力を `$HOME/product-guide-acceptance-230/out-r2/` に置いてあるが、これは便宜上の複製にすぎず、依頼者が読む正本は上のコマンドで作り直した出力である。モデルの対象版は `50a6206` のままで、生成器だけが新しい（作り直しの親は `e727dde`）。旧い出力 `out/` と `out-before-wrapfix/` は通読の対象外で、そのまま残す（CLI は既存の出力先を上書きしない）。上の幅・ズーム・印刷・フォントの確認は、旧い出力 `out/` に対する記録で、`out-r2/` では再実施していない。
+
 - 依頼者は、リリースの流れのガイド（`out-r2/` の `public`）を読んで、次の 5 問に答えられるかを下の形式で追記する。AI は代わりに記入しない。
   1. 自分への影響: 開発者として、リリースの流れのうち自分に関係することは何か。
   2. 必要な対応: PR を出すとき、版について自分がしておくことは何か。
