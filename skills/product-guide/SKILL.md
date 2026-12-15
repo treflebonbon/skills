@@ -16,6 +16,7 @@ disable-model-invocation: true
    状態を持つ対象は、機能の任意項目 `states`（初期状態・状態名・操作ラベル付きの遷移）に書くと、状態遷移図と遷移表が出る。各遷移に対象版の根拠を付ける。書き方は `references/model.md`。
 4. 提供状況（`available` / `in-development` / `proposed` / `unknown`）は人から指定された値だけを書く。コミットから推定しない。未指定は `unknown`。`proposed` は現行機能と別枠に出る。`proposed` の機能を `summary` など自由記述で現行のものとして書かない（検査できない）。比較の `changes` には、`proposed` の機能を `removed` 以外で載せられない。
 5. TypeScript/JavaScript のソースは、手順 2 で `collect-evidence` により対象版の構文上の根拠（シンボルと位置）を集められる（下記）。他の言語は、対象版のソースを読み、その根拠を `evidence` に手で記録する（自動抽出はない）。
+   5a. 誰が何のために複数の機能を使うかを示せるときは、トップレベルの `stories` を書く（任意）。機能名は重複させず、`stories` は存在する現行の機能（`proposed` でない）だけを参照し、各ストーリーに対象版の根拠を付ける。機能一覧の前に、ストーリー図と同じ内容の一覧が出る。`stories` がなければ図は出ない。詳細は [モデル仕様](references/model.md)。
 6. 調査中に見つけたコードと承認済み判断の食い違いは、ユーザーが触れていない機能でも `conflicts` に記録する（機能の追加は不要）。
 7. 比較で baseline にも `collect-evidence` を使うときは、baseline 側の ID を `BG1`… に付け替え、各根拠に `"version": "baseline"` を足してから結合する。
 8. 文章は[文書規則](references/writing-rules.md)に従って書く。機械検査される規則（1 文 60 字、曖昧語、表記ゆれ）は、モデルに `"writingRules": "1"` を書くと `validate` / `generate` でエラーになる。書かなければ警告だけで生成できる。新規のモデルには `"writingRules": "1"` を付ける。

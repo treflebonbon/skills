@@ -19,6 +19,7 @@
   "unconfirmed": ["確認できていない事項"],
   "conflicts": [{ "summary": "…", "feature": "任意。食い違いが関わる機能名", "code": <claim>, "decision": <claim> }],
   "writingRules": "1",  // 任意。文書規則の版。指定すると違反がエラー、なければ警告（references/writing-rules.md）
+  "stories": [{ "who": "誰が", "purpose": "何のために", "features": ["使う機能名"], "evidence": ["E1"] }],  // 任意。ストーリー図
   "features": [
     {
       "name": "…",
@@ -64,6 +65,8 @@
 - 根拠の版の一致検査は、`commit` を書いた根拠だけが対象。`code-verified` は `commit` が必須なので常に検査されるが、他の区分は `commit` が任意で、書かなければ版の一致は検査されない。
 - `summary` は現行の概要で、`proposed` の機能を現行として書かない（自由記述は検査できない）。`changes[].feature` が `proposed` の機能を指すとき、`removed` 以外（`added` / `changed` / `unchanged`）は拒否される。
 - `evidence.kind` は `code-verified` / `approved-decision` / `inferred` / `unverified`。`code-verified` には `commit` と `path` が必須で、`commit` は対象版と一致する。
+- `stories`（任意）は、誰が・何のために・どの機能を使うかを、ガイド全体で一枚のストーリー図にする項目。各要素は `who`・`purpose`・`features`（1〜5 件の機能名）・`evidence`（1 件以上、対象版の根拠だけ）を持つ。`features` が指す機能は `model.features` に存在し、`proposed` でないものに限る。ストーリーは 20 件まで、図のノード（利用者と機能の重複を除いた数）は 30 個まで、辺（ストーリーと機能の組）は 60 本まで。超えると `validate` が拒否する。`who`・`purpose` は出力に渡る自由記述で、`public` では他の自由記述と同じ検査を受け、文書規則の対象でもある。根拠が `code-verified` か `approved-decision` を含まないストーリーは図と一覧から外れ、巻末の「確認できていない事項」に平文で出る。図は機能一覧の前に、同じ内容の一覧つきで出る。`stories` を持たないモデルには図も節も出ない。
+- 機能名（`features[].name`）は重複できない。重複は `validate` が拒否する。
 - `conflicts` のコード側は `code-verified`、業務判断側は `approved-decision` の根拠を含む。
 - `flow` の各手順には、任意の `group`（業務区分の入れ子。外側から内側の順の文字列配列で、1 段以上、4 段まで）を付けられる。`group` を持つ手順が 1 件でもある `flow` は、ELK.js が区分の枠で囲んで配置した SVG 図になり、手順リストにも区分が文字で出る。`group` を持たない `flow`（既存のモデル）は従来どおり Dagre の単純な図になる。`group` は出力に渡る自由記述なので、`public` では他の自由記述と同じ検査を受け、実装詳細を書かない。入れ子が 4 段を超える等で配置できなければ、Dagre と同じく「図の配置に失敗」で失敗する。
 - `flow` は番号付き手順リストと、同じ手順から Dagre で配置した SVG 図（文章説明付き）として表示する。1 件以上必要。手順が 30 件を超える等で配置できなければ、`generate` は「図の配置に失敗」で終了コード 1 になり、成果物を作らない（図を省いて生成しない）。
