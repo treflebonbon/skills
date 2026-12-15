@@ -95,8 +95,11 @@ type Evidence = {
   symbol?: string;
   note?: string;
 };
+type Transition = { from: string; to: string; operation: string; evidence: string[] };
+type States = { initial: string; names: string[]; transitions: Transition[] };
 type Feature = {
   name: string;
+  states?: States;
   availability: Availability;
   purpose: string;
   operations: string[];
@@ -305,6 +308,50 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
   const claims = (v: Json, p: string, optional = true, grouped = false) =>
     arr(v, p, optional).map((x, i) => claim(x, `${p}[${i}]`, grouped));
 
+  // 状態遷移図の states。状態名の重複・未定義の状態・初期状態・規模を、生成の前に拒否する。
+  const statesModel = (v: Json, p: string): States => {
+    const f =
+      obj(v, p, ["initial", "names", "transitions"], ["initial", "names", "transitions"]) ?? {};
+    const names = strs(f.names, `${p}.names`);
+    const known = new Set<string>();
+    names.forEach((n, i) => {
+      if (n && known.has(n)) err(`${p}.names[${i}]`, `状態名「${n}」が重複しています`);
+      known.add(n);
+    });
+    if (names.length > MAX_DIAGRAM_NODES)
+      err(`${p}.names`, `規模の上限を超えています（状態は ${MAX_DIAGRAM_NODES} 個まで）`);
+    const initial = str(f.initial, `${p}.initial`);
+    if (initial && !known.has(initial))
+      err(`${p}.initial`, `初期状態「${initial}」は未定義の状態です`);
+    const list = arr(f.transitions, `${p}.transitions`);
+    if (Array.isArray(f.transitions) && list.length === 0)
+      err(`${p}.transitions`, "遷移が 1 件以上必要です");
+    if (list.length > MAX_DIAGRAM_EDGES)
+      err(`${p}.transitions`, `規模の上限を超えています（遷移は ${MAX_DIAGRAM_EDGES} 件まで）`);
+    const transitions = list.map((x, i): Transition => {
+      const q = `${p}.transitions[${i}]`;
+      const t =
+        obj(
+          x,
+          q,
+          ["from", "to", "operation", "evidence"],
+          ["from", "to", "operation", "evidence"],
+        ) ?? {};
+      const [from, to] = [str(t.from, `${q}.from`), str(t.to, `${q}.to`)];
+      for (const [k, n] of [
+        ["from", from],
+        ["to", to],
+      ])
+        if (n && !known.has(n)) err(`${q}.${k}`, `状態「${n}」は未定義の状態です`);
+      const ids = evidenceRefs(t.evidence, `${q}.evidence`);
+      for (const id of ids)
+        if (sideById.has(id) && sideById.get(id) !== "target")
+          err(`${q}.evidence`, `根拠 "${id}" は比較元のものです。対象版の主張には使えません`);
+      return { from, to, operation: str(t.operation, `${q}.operation`), evidence: ids };
+    });
+    return { initial, names, transitions };
+  };
+
   const glossary = arr(root.glossary, "model.glossary", true).map((v, i) => {
     const p = `model.glossary[${i}]`;
     const entry = obj(v, p, ["term", "meaning"], ["term", "meaning"]) ?? {};
@@ -385,6 +432,7 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
           "exceptions",
           "constraints",
           "actions",
+          "states",
         ],
         ["name", "purpose", "flow"],
       ) ?? {};
@@ -399,8 +447,11 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
     const flow = claims(featureIn.flow, `${p}.flow`, false, true);
     if (Array.isArray(featureIn.flow) && featureIn.flow.length === 0)
       err(`${p}.flow`, "手順が 1 件以上必要です");
+    const states =
+      featureIn.states === undefined ? undefined : statesModel(featureIn.states, `${p}.states`);
     return {
       name: str(featureIn.name, `${p}.name`),
+      ...(states ? { states } : {}),
       availability,
       purpose: str(featureIn.purpose, `${p}.purpose`),
       operations: strs(featureIn.operations, `${p}.operations`, true),
@@ -512,6 +563,25 @@ function project(m: Model, audience: Audience) {
   });
   // 食い違いが feature で指された機能は、必要な対応を確定させない。
   const held = new Set(m.conflicts.flatMap((c) => (c.feature ? [c.feature] : [])));
+  // 確認した遷移だけを残す。図に出す状態は、残った遷移の端点と初期状態。残る遷移がなければ図を出さない。
+  const statesView = (name: string, s: States) => {
+    const kept = keep(
+      s.transitions,
+      (t) => `${name}: 状態遷移 ${t.from}から${t.to}へ（${t.operation}）`,
+    );
+    if (!kept.length) return undefined;
+    const used = new Set([s.initial, ...kept.flatMap((t) => [t.from, t.to])]);
+    return {
+      initial: s.initial,
+      names: s.names.filter((n) => used.has(n)),
+      transitions: kept.map((t) => ({
+        from: t.from,
+        to: t.to,
+        operation: t.operation,
+        ...cite(t.evidence),
+      })),
+    };
+  };
   const feature = (f: Feature) => {
     const claims = (xs: Claim[]) => keep(xs, (x) => `${f.name}: ${x.text}`).map(claim);
     return {
@@ -525,6 +595,7 @@ function project(m: Model, audience: Audience) {
       constraints: claims(f.constraints),
       actions: held.has(f.name) ? [] : claims(f.actions),
       held: held.has(f.name),
+      states: f.states && statesView(f.name, f.states),
     };
   };
   const changes = keep(m.changes, (x) => `${x.feature}: ${x.who} ${x.summary}`).map((x) => ({
@@ -638,7 +709,7 @@ section[id],h2,h3{scroll-margin-top:1rem}
 main:focus{outline:none}
 nav li{margin-block:.375rem;line-height:1.55}
 @media screen and (min-width:88rem){nav{position:fixed;top:2rem;left:max(1.25rem,calc(50% - 38rem));width:14rem;max-height:calc(100vh - 4rem);overflow:auto;font-size:.9375rem}nav h2{margin-top:0;font-size:1.1rem}}
-figure.flow{margin:1rem 0}.diagram{overflow:auto;border:1px solid var(--line);padding:.5rem}.diagram:focus-visible{outline:3px solid var(--accent)}svg{display:block;max-width:none;color:var(--fg)}svg text{fill:var(--fg)}svg .node rect{fill:var(--bg);stroke:var(--fg);stroke-width:2}svg .edge{fill:none;stroke:var(--fg);stroke-width:2}svg .head{fill:var(--fg)}svg .group rect{fill:none;stroke:var(--muted);stroke-width:2}figcaption{color:var(--muted)}
+figure.flow{margin:1rem 0}.diagram{overflow:auto;border:1px solid var(--line);padding:.5rem}.diagram:focus-visible{outline:3px solid var(--accent)}svg{display:block;max-width:none;color:var(--fg)}svg text{fill:var(--fg)}svg .node rect{fill:var(--bg);stroke:var(--fg);stroke-width:2}svg .node rect.initial{fill:none;stroke-width:1.5}svg .edge{fill:none;stroke:var(--fg);stroke-width:2}svg .head{fill:var(--fg)}svg .group rect{fill:none;stroke:var(--muted);stroke-width:2}figcaption{color:var(--muted)}
 @media print{details:not([open])::details-content{content-visibility:visible;display:block}body{background:#fff;color:#000;font-size:11pt;line-height:1.7}nav{position:static}a{color:inherit;text-decoration:none}main{max-width:none;padding:0}.skip{display:none}li,.box{break-inside:avoid}h2,h3,h4{break-after:avoid}.diagram{overflow:visible}svg{max-width:100%;height:auto}}`;
 
 // ---- 流れの図（Dagre） ----
@@ -673,7 +744,7 @@ function stepBox(s: Step, i: number) {
   const body = wrap(`${i + 1}. ${s.text}`, 280);
   return { body, width: Math.max(...body.map(textWidth)) + 24, height: body.length * 20 + 16 };
 }
-type Box = ReturnType<typeof stepBox>;
+type Box = ReturnType<typeof stepBox> & { initial?: boolean };
 
 function nodeSvg(
   name: string,
@@ -686,7 +757,11 @@ function nodeSvg(
       (l, j) => `<text x="${num(name, x + 12)}" y="${num(name, y + 24 + j * 20)}">${esc(l)}</text>`,
     )
     .join("");
-  return `<g class="node"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>${texts}</g>`;
+  // 初期状態は、内側にもう 1 つ枠を重ねて二重線にする（色に頼らず形で区別する）。
+  const inner = box.initial
+    ? `<rect class="initial" x="${num(name, x + 4)}" y="${num(name, y + 4)}" width="${num(name, w - 8)}" height="${num(name, h - 8)}" rx="3"/>`
+    : "";
+  return `<g class="node"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>${inner}${texts}</g>`;
 }
 
 function edgeSvg(name: string, p: { x: number; y: number }[]) {
@@ -701,7 +776,7 @@ function edgeSvg(name: string, p: { x: number; y: number }[]) {
 }
 
 // 図の種類ごとの読み上げ名。後続の図種は、ここへ 1 行足して使う。
-const KINDS = { flow: "流れの図" } as const;
+const KINDS = { flow: "流れの図", states: "状態遷移図" } as const;
 type DiagramKind = keyof typeof KINDS;
 type Box4 = { x: number; y: number; width: number; height: number };
 
@@ -970,6 +1045,54 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
   return elkFigure("flow", name, id, { root, boxes, groups, edges, caption });
 }
 
+// ---- 状態遷移図（ELK.js） ----
+type StatesView = NonNullable<View["current"][number]["states"]>;
+async function stateDiagram(name: string, s: StatesView, id: string, table: string) {
+  const boxes = new Map(
+    s.names.map((n, i): [string, Box] => {
+      const body = wrap(n, 200);
+      if (n === s.initial) body.push("（初期状態）");
+      return [
+        `s${i}`,
+        {
+          body,
+          width: Math.max(...body.map(textWidth)) + 24,
+          height: body.length * 20 + 16,
+          initial: n === s.initial,
+        },
+      ];
+    }),
+  );
+  const nid = (n: string) => `s${s.names.indexOf(n)}`;
+  const root: ElkNode = {
+    id: "root",
+    children: [...boxes].map(([bid, b]) => ({ id: bid, width: b.width, height: b.height })),
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.json.shapeCoords": "ROOT",
+      "elk.json.edgeCoords": "ROOT",
+      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
+      "elk.spacing.nodeNode": "40",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "56",
+    },
+  };
+  const edges = s.transitions.map((t) => ({
+    from: nid(t.from),
+    to: nid(t.to),
+    label: t.operation,
+  }));
+  const caption = `この図は ${s.names.length} 個の状態と ${s.transitions.length} 件の遷移を示します。初期状態は「${s.initial}」で、二重の枠で表します。矢印の文字は、状態を移す操作です。`;
+  return elkFigure("states", name, id, {
+    root,
+    boxes,
+    groups: new Map(),
+    edges,
+    caption,
+    alt: table,
+  });
+}
+
 async function render(v: View): Promise<string> {
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
   // 文字列（機能名・識別子）と分離し、public の漏洩検査と短い識別子の衝突を起こさない。
@@ -984,6 +1107,28 @@ async function render(v: View): Promise<string> {
         ? await nestedFlowDiagram(f.name, f.flow, id)
         : flowDiagram(f.name, f.flow, id),
     );
+  }
+  const internal = v.audience === "internal";
+  const evidenceHtml = (cited: { evidence?: Evidence[] }) =>
+    !internal || !cited.evidence
+      ? ""
+      : `<details><summary>根拠を表示</summary><ul>${cited.evidence
+          .map(
+            (e) =>
+              `<li><code>${esc(e.id)}</code> ${esc(KIND_LABEL[e.kind])}${v.baseline ? (e.version === "baseline" ? "（比較元）" : "（対象版）") : ""}${e.path ? ` ${esc(e.path)}` : ""}${e.symbol ? ` <code>${esc(e.symbol)}</code>` : ""}${e.commit ? ` @<code>${esc(e.commit)}</code>` : ""}${e.note ? ` - ${esc(e.note)}` : ""}</li>`,
+          )
+          .join("")}</ul></details>`;
+  // 状態遷移図は、図と同じ内容の遷移表を併記する。内部 ID は st1, st2, ...。
+  const stateFigs = new Map<unknown, string>();
+  for (const f of [...v.current, ...v.proposed]) {
+    if (!f.states) continue;
+    const table = `<table><caption>${esc(f.name)}の遷移表</caption><thead><tr><th scope="col">遷移元</th><th scope="col">操作</th><th scope="col">遷移先</th>${internal ? '<th scope="col">根拠</th>' : ""}</tr></thead><tbody>${f.states.transitions
+      .map(
+        (t) =>
+          `<tr><td>${esc(t.from)}</td><td>${esc(t.operation)}</td><td>${esc(t.to)}</td>${internal ? `<td>${evidenceHtml(t)}</td>` : ""}</tr>`,
+      )
+      .join("")}</tbody></table>`;
+    stateFigs.set(f, await stateDiagram(f.name, f.states, `st${stateFigs.size + 1}`, table));
   }
   const contents: { id: string; label: string; status?: string }[] = [
     ...(v.baseline ? [{ id: "changes", label: "前回からの変更点" }] : []),
@@ -1000,16 +1145,6 @@ async function render(v: View): Promise<string> {
   // 目次と飛び先の対応を CSS だけで示す。
   const tocSelectors = contents.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
   const current = `${tocSelectors.join(",")}{font-weight:700}${tocSelectors.map((x) => `${x}::before`).join(",")}{content:"\\25B6 "}`;
-  const internal = v.audience === "internal";
-  const evidenceHtml = (cited: { evidence?: Evidence[] }) =>
-    !internal || !cited.evidence
-      ? ""
-      : `<details><summary>根拠を表示</summary><ul>${cited.evidence
-          .map(
-            (e) =>
-              `<li><code>${esc(e.id)}</code> ${esc(KIND_LABEL[e.kind])}${v.baseline ? (e.version === "baseline" ? "（比較元）" : "（対象版）") : ""}${e.path ? ` ${esc(e.path)}` : ""}${e.symbol ? ` <code>${esc(e.symbol)}</code>` : ""}${e.commit ? ` @<code>${esc(e.commit)}</code>` : ""}${e.note ? ` - ${esc(e.note)}` : ""}</li>`,
-          )
-          .join("")}</ul></details>`;
   type F = (typeof v.current)[number];
   type C = F["flow"][number];
   const list = (tag: "ol" | "ul", items: C[]) =>
@@ -1029,6 +1164,7 @@ async function render(v: View): Promise<string> {
     (f.flow.length
       ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${figures.get(f)}`
       : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
+    (stateFigs.has(f) ? `<h4>状態遷移図</h4>${stateFigs.get(f)}` : "") +
     "</section>";
   const ver = `${v.version.name ? `${esc(v.version.name)} / ` : ""}確認日 ${esc(v.version.confirmedOn)}`;
   const changes = v.baseline

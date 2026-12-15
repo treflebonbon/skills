@@ -29,7 +29,8 @@
       "conditions": [<claim>],
       "exceptions": [<claim>],
       "constraints": [<claim>],
-      "actions": [<claim>]
+      "actions": [<claim>],
+      "states": { "initial": "初期状態の名前", "names": ["状態名"], "transitions": [{ "from": "状態名", "to": "状態名", "operation": "状態を移す操作名", "evidence": ["E1"] }] }  // 任意。状態遷移図
     }
   ]
 }
@@ -37,6 +38,7 @@
 
 - 機能の必須項目は `name`・`purpose`（空でない文字列）・`flow`（1 件以上）。`availability` を含め他は省略でき、`operations`・`conditions`・`exceptions`・`constraints`・`actions` は空配列でもよい。提供状況が `unknown` / `proposed` の機能の `flow` には、コードが行うことだけを書き、提供済みとは書かない。
 - コードが無い `proposed` 機能の `flow` は、計画中であることだけを書き、`inferred` の根拠（`note` のみ。`commit`・`path` は不要）を引く。無関係なコードを根拠にしない。
+- `states`（任意）は、対象がどの操作でどの状態へ移るかを示す状態遷移図の元になる。ない機能には図を出さない。`names` は状態名の一覧で、重複を拒否する。`initial` は `names` のうち 1 つで、図では二重の枠で示す。`transitions` は 1 件以上で、各遷移が主張として根拠を引く（対象版の根拠だけ）。`from`・`to` は `names` にある状態に限る。同じ状態の間に複数の遷移と、自己ループ（`from` と `to` が同じ）を書いてよい。`operation` は画面上の操作名をそのまま書く。上限は状態 30 個・遷移 60 件で、超えると `validate` が拒否する。推測と未確認の根拠だけの遷移は、図と表から外れて巻末へ回る。図と同じ内容の遷移表が併記される。
 - `confirmedOn` は、その版を調査した日付。
 - 記録先の決定規則。入力を 1 つずつの主張（対象・版・条件をそろえた事実か判断）に分け、上から順に最初に当てはまる規則で記録先を決める。
 
