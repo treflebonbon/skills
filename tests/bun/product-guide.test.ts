@@ -426,11 +426,36 @@ test("図の内部 ID は図の出現順の連番で、機能名や識別子に�
 });
 
 test("public: 図の内部 ID と同じ綴りの短い識別子が根拠にあっても、正当な生成は拒否されない", () => {
-  const m = model();
-  m.evidence[0].symbol = "dg1";
+  const m = model({ evidence: [{ ...evidence[0], symbol: "dg1" }, evidence[1], evidence[2]] });
   const g = generate(m, "public");
   expect(g.r.code).toBe(0);
   expect(g.text).toContain('aria-labelledby="dg1-title"');
+});
+
+test("図の読み上げ名は機能名と図の種類を含み、外形は描いたすべての枠・矢印を含む", () => {
+  for (const m of [model(), nestedModel()]) {
+    const { r, text } = generate(m, "internal");
+    expect(r.code).toBe(0);
+    for (const [svg] of text.matchAll(/<svg [^>]*>[\s\S]*?<\/svg>/g)) {
+      expect(svg).toMatch(/<title id="dg\d+-title">.+の流れの図<\/title>/);
+      const [x, y, w, h] = svg
+        .match(/viewBox="([^"]+)"/)![1]
+        .split(" ")
+        .map(Number);
+      for (const [, px, py] of svg.matchAll(/(?:\s|^|")(-?[\d.]+),(-?[\d.]+)(?=[\s"])/g)) {
+        expect(Number(px)).toBeGreaterThanOrEqual(x);
+        expect(Number(px)).toBeLessThanOrEqual(x + w);
+        expect(Number(py)).toBeGreaterThanOrEqual(y);
+        expect(Number(py)).toBeLessThanOrEqual(y + h);
+      }
+      for (const [, rx, ry, rw, rh] of svg.matchAll(
+        /<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)"/g,
+      )) {
+        expect(Number(rx) + Number(rw)).toBeLessThanOrEqual(x + w);
+        expect(Number(ry) + Number(rh)).toBeLessThanOrEqual(y + h);
+      }
+    }
+  }
 });
 
 test("入れ子の業務区分を持つ flow は ELK.js の SVG 図になり、文章説明も同じモデルに由来する", () => {
