@@ -95,6 +95,15 @@ type Evidence = {
   symbol?: string;
   note?: string;
 };
+// 判断図（decision）。質問と選択肢の木。上限は validate の段階で検査する。
+const DECISION = { maxNodes: 20, maxDepth: 6, maxOptions: 5 };
+type DecisionNode = {
+  id: string;
+  question?: Claim;
+  result?: Claim;
+  options: { label: string; next: string }[];
+};
+type Decision = { start: string; nodes: DecisionNode[] };
 type Feature = {
   name: string;
   availability: Availability;
@@ -105,6 +114,7 @@ type Feature = {
   exceptions: Claim[];
   constraints: Claim[];
   actions: Claim[];
+  decision?: Decision;
 };
 type Change = {
   feature: string;
@@ -369,6 +379,97 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
   if (baseline && !changes.length)
     err("model.changes", "比較元を指定したときは変更点が 1 件以上必要です");
 
+  // 判断図: 単一の始点（start）、木（循環・合流の禁止）、到達不能・未定義の参照・終端のない経路の禁止、規模の上限。
+  const decisionOf = (v: Json, p: string): Decision | undefined => {
+    if (v === undefined) return undefined;
+    const d = obj(v, p, ["start", "nodes"], ["start", "nodes"]) ?? {};
+    const start = str(d.start, `${p}.start`);
+    const nodes = arr(d.nodes, `${p}.nodes`).map((x, i): DecisionNode => {
+      const q = `${p}.nodes[${i}]`;
+      const n = obj(x, q, ["id", "question", "options", "result"], ["id"]) ?? {};
+      const isQuestion = n.question !== undefined;
+      if (isQuestion === (n.result !== undefined))
+        err(q, "question か result のどちらか一方だけが必要です");
+      let options: DecisionNode["options"] = [];
+      if (isQuestion) {
+        options = arr(n.options, `${q}.options`).map((o, j) => {
+          const oo = obj(o, `${q}.options[${j}]`, ["label", "next"], ["label", "next"]) ?? {};
+          return {
+            label: str(oo.label, `${q}.options[${j}].label`),
+            next: str(oo.next, `${q}.options[${j}].next`),
+          };
+        });
+        if (Array.isArray(n.options) && options.length === 0)
+          err(`${q}.options`, "選択肢がありません。結果で終わらない経路になります");
+        if (options.length > DECISION.maxOptions)
+          err(`${q}.options`, `選択肢が ${DECISION.maxOptions} 件を超えています`);
+      } else if (n.options !== undefined)
+        err(`${q}.options`, "結果のノードに選択肢は付けられません");
+      return {
+        id: str(n.id, `${q}.id`),
+        ...(isQuestion ? { question: claim(n.question, `${q}.question`) } : {}),
+        ...(n.result !== undefined ? { result: claim(n.result, `${q}.result`) } : {}),
+        options,
+      };
+    });
+    if (nodes.length > DECISION.maxNodes) {
+      err(`${p}.nodes`, `ノードが ${DECISION.maxNodes} 個を超えています`);
+      return undefined;
+    }
+    const byId = new Map<string, DecisionNode>();
+    nodes.forEach((n, i) => {
+      if (byId.has(n.id)) err(`${p}.nodes[${i}].id`, `ノード ID "${n.id}" が重複しています`);
+      byId.set(n.id, n);
+    });
+    if (!byId.has(start)) {
+      if (start) err(`${p}.start`, `始点 "${start}" のノードがありません`);
+      return undefined;
+    }
+    const incoming = new Map<string, number>();
+    nodes.forEach((n, i) =>
+      n.options.forEach((o, j) => {
+        if (!byId.has(o.next))
+          return err(
+            `${p}.nodes[${i}].options[${j}].next`,
+            `存在しないノード "${o.next}" を参照しています`,
+          );
+        incoming.set(o.next, (incoming.get(o.next) ?? 0) + 1);
+        if (incoming.get(o.next) === 2)
+          err(
+            `${p}.nodes`,
+            `ノード "${o.next}" が複数の選択肢から参照されています（判断図は木です）`,
+          );
+      }),
+    );
+    const state = new Map<string, "open" | "done">();
+    const cycle = (id: string) => {
+      if (state.get(id) === "done") return;
+      if (state.get(id) === "open") return err(`${p}.nodes`, `ノード "${id}" を含む循環があります`);
+      state.set(id, "open");
+      for (const o of byId.get(id)?.options ?? []) if (byId.has(o.next)) cycle(o.next);
+      state.set(id, "done");
+    };
+    nodes.forEach((n) => cycle(n.id));
+    const depth = new Map<string, number>([[start, 1]]);
+    const queue = [start];
+    for (const id of queue)
+      for (const o of byId.get(id)?.options ?? [])
+        if (byId.has(o.next) && !depth.has(o.next)) {
+          depth.set(o.next, (depth.get(id) ?? 0) + 1);
+          queue.push(o.next);
+        }
+    nodes.forEach((n, i) => {
+      if (!depth.has(n.id)) err(`${p}.nodes[${i}]`, `始点から到達できません（ノード "${n.id}"）`);
+    });
+    const deepest = Math.max(
+      ...[...depth].filter(([id]) => byId.get(id)?.question).map(([, k]) => k),
+      0,
+    );
+    if (deepest > DECISION.maxDepth)
+      err(`${p}.nodes`, `質問の深さが ${DECISION.maxDepth} 段を超えています`);
+    return { start, nodes };
+  };
+
   const features = arr(root.features, "model.features").map((v, i): Feature => {
     const p = `model.features[${i}]`;
     const featureIn =
@@ -385,6 +486,7 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
           "exceptions",
           "constraints",
           "actions",
+          "decision",
         ],
         ["name", "purpose", "flow"],
       ) ?? {};
@@ -409,6 +511,9 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
       exceptions: claims(featureIn.exceptions, `${p}.exceptions`),
       constraints: claims(featureIn.constraints, `${p}.constraints`),
       actions: claims(featureIn.actions, `${p}.actions`),
+      ...(featureIn.decision !== undefined
+        ? { decision: decisionOf(featureIn.decision, `${p}.decision`) }
+        : {}),
     };
   });
 
@@ -456,6 +561,13 @@ function validate(input: Json): { errors: string[]; warnings?: string[]; model?:
       ...(["flow", "conditions", "exceptions", "constraints", "actions"] as const).flatMap((k) =>
         f[k].map((c, j): [string, string] => [`model.features[${i}].${k}[${j}]`, c.text]),
       ),
+      ...(f.decision?.nodes ?? []).flatMap((n, j): [string, string][] => [
+        [`model.features[${i}].decision.nodes[${j}]`, (n.question ?? n.result)?.text ?? ""],
+        ...n.options.map((o, k): [string, string] => [
+          `model.features[${i}].decision.nodes[${j}].options[${k}]`,
+          o.label,
+        ]),
+      ]),
     ]),
   ];
   const warnings: string[] = [];
@@ -512,6 +624,45 @@ function project(m: Model, audience: Audience) {
   });
   // 食い違いが feature で指された機能は、必要な対応を確定させない。
   const held = new Set(m.conflicts.flatMap((c) => (c.feature ? [c.feature] : [])));
+  // 判断図は、質問と選択肢の木を始点からの順（先行順）に並べ、連番で参照する（作成者の ID は出力に渡さない）。
+  // 確認できていない主張が 1 件でもあれば図ごと外し、その主張を巻末へ回す。食い違いのある機能の結果は確定させない。
+  type ViewNode = {
+    question?: string;
+    result?: string;
+    options: { label: string; next: number }[];
+    evidence?: Evidence[];
+  };
+  const decision = (f: Feature, isHeld: boolean): ViewNode[] | undefined => {
+    if (!f.decision) return undefined;
+    const byNode = new Map(f.decision.nodes.map((n) => [n.id, n]));
+    const order: DecisionNode[] = [];
+    const walk = (id: string) => {
+      const n = byNode.get(id)!;
+      order.push(n);
+      n.options.forEach((o) => walk(o.next));
+    };
+    walk(f.decision.start);
+    const claimOf = (n: DecisionNode) => (n.question ?? n.result)!;
+    const loose = order.filter((n) => !confirmed(claimOf(n).evidence));
+    if (loose.length) {
+      loose.forEach((n) => dropped.push(`${f.name}: ${claimOf(n).text}`));
+      return undefined;
+    }
+    const index = new Map(order.map((n, i) => [n.id, i]));
+    return order.map((n) =>
+      n.question
+        ? {
+            question: n.question.text,
+            options: n.options.map((o) => ({ label: o.label, next: index.get(o.next)! })),
+            ...cite(n.question.evidence),
+          }
+        : {
+            result: isHeld ? HELD_ACTION : n.result!.text,
+            options: [],
+            ...(isHeld ? {} : cite(n.result!.evidence)),
+          },
+    );
+  };
   const feature = (f: Feature) => {
     const claims = (xs: Claim[]) => keep(xs, (x) => `${f.name}: ${x.text}`).map(claim);
     return {
@@ -525,6 +676,7 @@ function project(m: Model, audience: Audience) {
       constraints: claims(f.constraints),
       actions: held.has(f.name) ? [] : claims(f.actions),
       held: held.has(f.name),
+      decision: decision(f, held.has(f.name)),
     };
   };
   const changes = keep(m.changes, (x) => `${x.feature}: ${x.who} ${x.summary}`).map((x) => ({
@@ -701,7 +853,7 @@ function edgeSvg(name: string, p: { x: number; y: number }[]) {
 }
 
 // 図の種類ごとの読み上げ名。後続の図種は、ここへ 1 行足して使う。
-const KINDS = { flow: "流れの図" } as const;
+const KINDS = { flow: "流れの図", decision: "判断図" } as const;
 type DiagramKind = keyof typeof KINDS;
 type Box4 = { x: number; y: number; width: number; height: number };
 
@@ -970,12 +1122,91 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
   return elkFigure("flow", name, id, { root, boxes, groups, edges, caption });
 }
 
+// 判断図。質問と結果は「質問:」「対応:」の語頭で、色や形に頼らず区別する。選択肢は辺のラベルにする。
+type ViewDecision = {
+  question?: string;
+  result?: string;
+  options: { label: string; next: number }[];
+  evidence?: Evidence[];
+}[];
+async function decisionDiagram(
+  name: string,
+  nodes: ViewDecision,
+  id: string,
+  cite: (c: { evidence?: Evidence[] }) => string,
+) {
+  const boxes = new Map(
+    nodes.map((n, i) => {
+      const body = wrap(
+        n.question !== undefined ? `質問: ${n.question}` : `対応: ${n.result}`,
+        280,
+      );
+      return [
+        `n${i}`,
+        { body, width: Math.max(...body.map(textWidth)) + 24, height: body.length * 20 + 16 },
+      ];
+    }),
+  );
+  const root: ElkNode = {
+    id: "root",
+    children: nodes.map((_, i) => ({
+      id: `n${i}`,
+      width: boxes.get(`n${i}`)!.width,
+      height: boxes.get(`n${i}`)!.height,
+    })),
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.json.shapeCoords": "ROOT",
+      "elk.json.edgeCoords": "ROOT",
+      "elk.padding": "[top=16,left=16,bottom=16,right=16]",
+      "elk.spacing.nodeNode": "24",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "48",
+    },
+  };
+  const edges: DiagramEdge[] = nodes.flatMap((n, i) =>
+    n.options.map((o) => ({ from: `n${i}`, to: `n${o.next}`, label: o.label })),
+  );
+  const outline = (i: number): string => {
+    const n = nodes[i];
+    if (n.question === undefined) return `対応: ${esc(n.result ?? "")}${cite(n)}`;
+    return `質問: ${esc(n.question)}${cite(n)}<ul>${n.options
+      .map((o) => `<li>「${esc(o.label)}」の場合: ${outline(o.next)}</li>`)
+      .join("")}</ul>`;
+  };
+  const count = nodes.filter((n) => n.question !== undefined).length;
+  const caption = `この図は ${count} 件の質問への答えを選んで進み、取るべき対応にたどり着く流れを示します。最初の質問は「${nodes[0].question}」です。`;
+  return elkFigure("decision", name, id, {
+    root,
+    boxes,
+    groups: new Map(),
+    edges,
+    caption,
+    alt: `<ul>${`<li>${outline(0)}</li>`}</ul>`,
+  });
+}
+
 async function render(v: View): Promise<string> {
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
   // 文字列（機能名・識別子）と分離し、public の漏洩検査と短い識別子の衝突を起こさない。
   // group を持つ flow だけ ELK.js（非同期）、それ以外は Dagre で配置する。
+  const internal = v.audience === "internal";
+  const evidenceHtml = (cited: { evidence?: Evidence[] }) =>
+    !internal || !cited.evidence
+      ? ""
+      : `<details><summary>根拠を表示</summary><ul>${cited.evidence
+          .map(
+            (e) =>
+              `<li><code>${esc(e.id)}</code> ${esc(KIND_LABEL[e.kind])}${v.baseline ? (e.version === "baseline" ? "（比較元）" : "（対象版）") : ""}${e.path ? ` ${esc(e.path)}` : ""}${e.symbol ? ` <code>${esc(e.symbol)}</code>` : ""}${e.commit ? ` @<code>${esc(e.commit)}</code>` : ""}${e.note ? ` - ${esc(e.note)}` : ""}</li>`,
+          )
+          .join("")}</ul></details>`;
   const figures = new Map<unknown, string>();
   for (const f of [...v.current, ...v.proposed]) {
+    if (f.decision)
+      figures.set(
+        f.decision,
+        await decisionDiagram(f.name, f.decision, `dg${figures.size + 1}`, (c) => evidenceHtml(c)),
+      );
     if (!f.flow.length) continue;
     const id = `dg${figures.size + 1}`;
     figures.set(
@@ -1000,16 +1231,6 @@ async function render(v: View): Promise<string> {
   // 目次と飛び先の対応を CSS だけで示す。
   const tocSelectors = contents.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
   const current = `${tocSelectors.join(",")}{font-weight:700}${tocSelectors.map((x) => `${x}::before`).join(",")}{content:"\\25B6 "}`;
-  const internal = v.audience === "internal";
-  const evidenceHtml = (cited: { evidence?: Evidence[] }) =>
-    !internal || !cited.evidence
-      ? ""
-      : `<details><summary>根拠を表示</summary><ul>${cited.evidence
-          .map(
-            (e) =>
-              `<li><code>${esc(e.id)}</code> ${esc(KIND_LABEL[e.kind])}${v.baseline ? (e.version === "baseline" ? "（比較元）" : "（対象版）") : ""}${e.path ? ` ${esc(e.path)}` : ""}${e.symbol ? ` <code>${esc(e.symbol)}</code>` : ""}${e.commit ? ` @<code>${esc(e.commit)}</code>` : ""}${e.note ? ` - ${esc(e.note)}` : ""}</li>`,
-          )
-          .join("")}</ul></details>`;
   type F = (typeof v.current)[number];
   type C = F["flow"][number];
   const list = (tag: "ol" | "ul", items: C[]) =>
@@ -1029,6 +1250,7 @@ async function render(v: View): Promise<string> {
     (f.flow.length
       ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${figures.get(f)}`
       : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
+    (f.decision ? `<h4>判断図</h4>${figures.get(f.decision)}` : "") +
     "</section>";
   const ver = `${v.version.name ? `${esc(v.version.name)} / ` : ""}確認日 ${esc(v.version.confirmedOn)}`;
   const changes = v.baseline

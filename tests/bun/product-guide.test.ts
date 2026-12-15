@@ -1187,3 +1187,218 @@ test("調査範囲は、調べた範囲と調べていない範囲を同じ節�
     expect(block).toContain("請求書の取消");
   }
 });
+
+// ---- 判断図（#235） ----
+const dnode = (id: string, text: string, ev: string, options: [string, string][]) => ({
+  id,
+  question: { text, evidence: [ev] },
+  options: options.map(([label, next]) => ({ label, next })),
+});
+const dresult = (id: string, text: string, ev = "E1") => ({
+  id,
+  result: { text, evidence: [ev] },
+});
+const decisionTree = () => ({
+  start: "q1",
+  nodes: [
+    dnode("q1", "締め日前ですか。", "E1", [
+      ["はい", "r1"],
+      ["いいえ", "q2"],
+    ]),
+    dresult("r1", "そのまま申請する。"),
+    dnode("q2", "上長の承認はありますか。", "E2", [
+      ["あります", "r2"],
+      ["ありません", "r3"],
+    ]),
+    dresult("r2", "翌月分として申請する。"),
+    dresult("r3", "上長へ承認を依頼する。", "E2"),
+  ],
+});
+const withDecision = (d: unknown, patch: Record<string, unknown> = {}) => {
+  const m = model(patch);
+  return { ...m, features: [{ ...m.features[0], decision: d }, m.features[1]] };
+};
+const rejectsDecision = (d: unknown, message: string) => {
+  const s = setup(withDecision(d));
+  const v = cli("validate", s.file);
+  expect(v.code).toBe(1);
+  expect(v.err).toContain(message);
+  const g = cli("generate", s.file, "--audience", "internal", "--out", s.out);
+  expect(g.code).toBe(1);
+  expect(existsSync(s.out)).toBe(false);
+};
+
+test("判断図は、図と入れ子の一覧で出る（同じ入力から同じ HTML）", () => {
+  for (const audience of ["internal", "public"]) {
+    const g = generate(withDecision(decisionTree()), audience);
+    expect(g.r.code).toBe(0);
+    expect(g.text).toContain("請求書の申請の判断図");
+    expect(g.text).toContain("質問: 締め日前ですか。");
+    expect(g.text).toContain("対応: 上長へ承認を依頼する。");
+    expect(g.text).toContain(">いいえ<");
+    expect(g.text).toContain("「いいえ」の場合");
+    expect(generate(withDecision(decisionTree()), audience).text).toBe(g.text);
+  }
+});
+
+test("判断図のない機能と、decision のない既存のモデルには図が出ない", () => {
+  const g = generate(model(), "internal");
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("判断図");
+});
+
+test("validate は不正な判断図を拒否し、成果物を残さない", () => {
+  const t = () => decisionTree();
+  expect(cli("validate", setup(withDecision(t())).file).code).toBe(0);
+  const cyc = t();
+  cyc.nodes[3] = dnode("r2", "戻る。", "E1", [["戻る", "q1"]]) as never;
+  rejectsDecision(cyc, "循環");
+  const orphan = t();
+  orphan.nodes.push(dresult("r9", "どこからも来ない。"));
+  rejectsDecision(orphan, "到達できません");
+  const dangling = t();
+  dangling.nodes[1] = dnode("r1", "次へ。", "E1", [["進む", "zz"]]) as never;
+  rejectsDecision(dangling, "存在しないノード");
+  const open = t();
+  open.nodes[1] = dnode("r1", "行き止まり。", "E1", []) as never;
+  rejectsDecision(open, "選択肢がありません");
+  const dup = t();
+  dup.nodes[2] = dresult("r1", "重複。") as never;
+  rejectsDecision(dup, "重複");
+  const shared = t();
+  shared.nodes[2] = dnode("q2", "共有。", "E1", [["a", "r1"]]) as never;
+  rejectsDecision(shared, "複数の選択肢");
+  const noStart = { ...t(), start: "none" };
+  rejectsDecision(noStart, "始点");
+  const both = t();
+  (both.nodes[1] as Record<string, unknown>).question = { text: "両方。", evidence: ["E1"] };
+  rejectsDecision(both, "どちらか一方");
+});
+
+test("validate は判断図の規模の超過を拒否する（上限ちょうどは通る）", () => {
+  const chain = (n: number) => ({
+    start: "q0",
+    nodes: [
+      ...Array.from({ length: n }, (_, i) =>
+        dnode(`q${i}`, "続けますか。", "E1", [
+          ["はい", i + 1 < n ? `q${i + 1}` : "end"],
+          ["いいえ", `x${i}`],
+        ]),
+      ),
+      ...Array.from({ length: n }, (_, i) => dresult(`x${i}`, "終える。")),
+      dresult("end", "完了する。"),
+    ],
+  });
+  expect(cli("validate", setup(withDecision(chain(6))).file).code).toBe(0);
+  rejectsDecision(chain(7), "深さ");
+  const wide = {
+    start: "q0",
+    nodes: [
+      dnode(
+        "q0",
+        "選びますか。",
+        "E1",
+        Array.from({ length: 6 }, (_, i): [string, string] => [`選択${i}`, `x${i}`]),
+      ),
+      ...Array.from({ length: 6 }, (_, i) => dresult(`x${i}`, "終える。")),
+    ],
+  };
+  rejectsDecision(wide, "選択肢");
+  const big = {
+    start: "q0",
+    nodes: [
+      dnode(
+        "q0",
+        "選びますか。",
+        "E1",
+        Array.from({ length: 5 }, (_, i): [string, string] => [`選択${i}`, `x${i}`]),
+      ),
+      ...Array.from({ length: 21 }, (_, i) => dresult(`x${i}`, "終える。")),
+    ],
+  };
+  rejectsDecision(big, "ノード");
+});
+
+test("判断図の主張は対象版の根拠を引く", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "比較元。", "B1") as never;
+  const s = setup(
+    withDecision(d, {
+      baseline: { commit: "f".repeat(40), confirmedOn: "2026-10-01" },
+      evidence: [
+        ...evidence,
+        { id: "B1", kind: "code-verified", version: "baseline", commit: "f".repeat(40), path: "a" },
+      ],
+      changes: [
+        {
+          feature: "請求書の申請",
+          status: "unchanged",
+          who: "経理担当者",
+          summary: "変更なし。",
+          action: "不要です。",
+          evidence: ["E1"],
+        },
+      ],
+    }),
+  );
+  const r = cli("validate", s.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("比較元のものです");
+});
+
+test("食い違いのある機能の判断図は、結果で断定的な対応を示さない", () => {
+  const input = withDecision(decisionTree(), {
+    conflicts: [{ ...model().conflicts[0], feature: "請求書の申請" }],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code).toBe(0);
+    expect(text).toContain("質問: 締め日前ですか。");
+    expect(text).not.toContain("上長へ承認を依頼する。");
+    expect(text).toContain("対応: 必要な対応は確定していません");
+  }
+});
+
+test("確認できていない主張を含む判断図は、図に出ず巻末へ回る", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "推測の対応です。", "E3") as never;
+  const { r, text } = generate(withDecision(d), "internal");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("判断図");
+  const tail = text.slice(text.indexOf('id="unconfirmed"'));
+  expect(tail).toContain("推測の対応です。");
+});
+
+test("public: 判断図の自由記述の内部情報を拒否し、短い識別子とは衝突しない", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "src/invoice/submit.ts を開く。") as never;
+  const bad = generate(withDecision(d), "public");
+  expect(bad.r.code).toBe(1);
+  expect(bad.r.err).toContain("出力.");
+  expect(existsSync(bad.out)).toBe(false);
+  const lbl = decisionTree();
+  lbl.nodes[0] = dnode("q1", "締め日前ですか。", "E1", [
+    ["はい", "r1"],
+    ["issue 56 の場合", "q2"],
+  ]) as never;
+  expect(generate(withDecision(lbl), "public").r.code).toBe(1);
+  const collide = generate(
+    withDecision(decisionTree(), {
+      evidence: [{ ...evidence[0], symbol: "q1" }, ...evidence.slice(1)],
+    }),
+    "public",
+  );
+  expect(collide.r.code).toBe(0);
+});
+
+test("判断図の文章にも文書規則が効く（版の指定でエラー）", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "適宜申請する。") as never;
+  const strict = setup(withDecision(d, { writingRules: "1" }));
+  const r = cli("validate", strict.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("曖昧語");
+  const loose = cli("validate", setup(withDecision(d)).file);
+  expect(loose.code).toBe(0);
+  expect(loose.err).toContain("警告");
+});
