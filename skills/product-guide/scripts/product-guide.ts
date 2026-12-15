@@ -76,7 +76,7 @@ function checkProse(text: string, fixed: string[]): string[] {
     if (!key) continue;
     const re = new RegExp([...key].map(escRe).join(SEP) + SEP, "giu");
     for (const m of norm.matchAll(re)) {
-      const got = prose.slice(m.index, m.index + m[0].length);
+      const got = prose.slice(m.index, m.index + m[0].length).trimEnd();
       if (got !== f) out.push(`表記ゆれ「${got}」は「${f}」に統一します`);
     }
   }
@@ -967,8 +967,10 @@ function wrap(s: string, max: number): string[] {
   let cur = "";
   for (const ch of s) {
     if (cur && textWidth(cur + ch) > max) {
-      lines.push(cur);
-      cur = "";
+      // 英数字の語の途中では割らず、語ごと次の行へ送る。
+      const word = /[A-Za-z0-9]/.test(ch) ? (/[A-Za-z0-9]+$/.exec(cur)?.[0] ?? "") : "";
+      lines.push(word.length < cur.length ? cur.slice(0, cur.length - word.length) : cur);
+      cur = word.length < cur.length ? word : "";
     }
     cur += ch;
   }
