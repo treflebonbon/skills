@@ -836,7 +836,12 @@ test("読みやすさ: 本文 1rem 以上・行長の上限・目次固定の下
 });
 
 test("入れ子の図: 区分をまたいで往復する流れは、連続する手順ごとに別の枠になる", () => {
-  const { text } = generateFixture("public");
+  // fixture の 3 手順目は未確認で、間にあると流れ図が出ない。確認済みの根拠に差し替えて、往復する流れだけを見る。
+  const m = structuredClone(FIXTURE);
+  m.features[0].flow[2].evidence = m.features[0].flow[1].evidence;
+  const s = setup(m);
+  expect(cli("generate", s.file, "--audience", "public", "--out", s.out).code).toBe(0);
+  const text = readFileSync(join(s.out, `${FIXTURE_COMMIT}-public`, "index.html"), "utf8");
   // 「備品を借りる」の流れは 社員 → 上長 → 社員。同じ区分でも離れた手順は別の枠。
   const feature = text.slice(text.indexOf('id="feature-1"'), text.indexOf('id="feature-2"'));
   expect(feature.match(/<g class="group">/g)?.length).toBe(3);
@@ -1384,9 +1389,13 @@ test("ストーリー図: 機能一覧の前に、図と同じ内容の一覧つ
 test("ストーリー図: stories のないモデルには図も節も出ず、同じ入力から同じ HTML が出る", () => {
   expect(generate(model(), "internal").text).not.toContain("ストーリー図");
   expect(generate(model(), "internal").text).not.toContain('id="stories"');
-  const a = generate(model({ stories: [story()] }), "public").text;
-  const b = generate(model({ stories: [story()] }), "public").text;
-  expect(a).toBe(b);
+  const a = generate(model({ stories: [story()] }), "public");
+  const b = generate(model({ stories: [story()] }), "public");
+  expect(a.r.code).toBe(0);
+  expect(b.r.code).toBe(0);
+  expect(a.text).toContain("ストーリー図");
+  expect(b.text).toContain("ストーリー図");
+  expect(a.text).toBe(b.text);
 });
 
 test("ストーリー図: 機能名の重複を validate が拒否する", () => {
@@ -1519,10 +1528,15 @@ test("states: public で遷移の自由記述や状態名に内部情報があ�
         },
       ],
     }),
-    statesOf({ initial: `x ${COMMIT}`, names: ["申請中", `x ${COMMIT}`] }),
+    statesOf({
+      initial: `x ${COMMIT}`,
+      names: ["申請中", `x ${COMMIT}`],
+      transitions: [{ from: `x ${COMMIT}`, to: "申請中", operation: "申請する", evidence: ["E1"] }],
+    }),
   ]) {
     const { r, html } = generate(withStates(s), "public");
     expect(r.code).toBe(1);
+    expect(r.err).not.toContain("未定義の状態");
     expect(existsSync(html)).toBe(false);
   }
 });
@@ -1807,4 +1821,185 @@ test("判断図の文章にも文書規則が効く（版の指定でエラー�
   const loose = cli("validate", setup(withDecision(d)).file);
   expect(loose.code).toBe(0);
   expect(loose.err).toContain("警告");
+});
+
+// ---- レビュー指摘への対応 ----
+const flowModel = (steps: [string, string][]) =>
+  model({
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "請求書を提出する。",
+        flow: steps.map(([text, ev]) => ({ text, evidence: [ev] })),
+      },
+    ],
+  });
+const featureOf = (text: string) =>
+  text.slice(text.indexOf('id="feature-1"'), text.indexOf('id="unconfirmed"'));
+
+test("未確認の手順が確認済みの手順の間にあるとき、欠落の印を出し、流れ図は出さない", () => {
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(
+      flowModel([
+        ["入力する。", "E1"],
+        ["保存する。", "E3"],
+        ["結果を開く。", "E1"],
+      ]),
+      audience,
+    );
+    expect(r.code).toBe(0);
+    const f = featureOf(text);
+    expect(f).toMatch(/入力する。.*確認できていない手順.*結果を開く。/s);
+    expect(f).not.toContain("<svg");
+    expect(f).toContain("流れ図");
+    expect(f).toContain("流れ図は出しません");
+    expect(f).not.toContain("保存する。");
+    expect(closing(text)).toContain("保存する。");
+  }
+});
+
+test("未確認の手順が先頭・末尾だけにあるとき、印だけ足して流れ図は出す", () => {
+  for (const steps of [
+    [
+      ["保存する。", "E3"],
+      ["結果を開く。", "E1"],
+    ],
+    [
+      ["入力する。", "E1"],
+      ["保存する。", "E3"],
+    ],
+  ] as [string, string][][]) {
+    const { text } = generate(flowModel(steps), "internal");
+    const f = featureOf(text);
+    expect(f).toContain("確認できていない手順");
+    expect(f).toContain("<svg");
+    expect(f).not.toContain("流れ図は出しません");
+  }
+  const full = featureOf(generate(flowModel([["入力する。", "E1"]]), "internal").text);
+  expect(full).not.toContain("確認できていない手順");
+});
+
+const genCmp = (m: unknown, audience: string) => {
+  const s = setup(m);
+  const r = cli("generate", s.file, "--audience", audience, "--out", s.out);
+  const html = join(s.out, `${COMMIT}-vs-${BASE}-${audience}`, "index.html");
+  return { r, text: existsSync(html) ? readFileSync(html, "utf8") : "" };
+};
+
+test("conflicts.feature は changes にだけある機能も指せ、保留になる。どちらにもなければ拒否する", () => {
+  const input = cmp([change("added", "一括申請", ["E1"])], {
+    conflicts: [{ ...model().conflicts[0], feature: "一括申請" }],
+  });
+  expect(cli("validate", setup(input).file).code).toBe(0);
+  const { r, text } = genCmp(input, "public");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("一括申請の確認が必要です。");
+  expect(
+    cli(
+      "validate",
+      setup({ ...input, conflicts: [{ ...model().conflicts[0], feature: "どこにもない" }] }).file,
+    ).code,
+  ).toBe(1);
+});
+
+test("巻末へ回した変更点は action を、ストーリーは対象機能を残し、保留は断定しない", () => {
+  const m = cmp(
+    [
+      { ...change("changed", "請求書の申請", ["E3", "B1"]), action: "金額を再入力する。" },
+      { ...change("added", "一括申請", ["E3"]), action: "一括で出す。" },
+    ],
+    {
+      conflicts: [{ ...model().conflicts[0], feature: "一括申請" }],
+      stories: [story({ evidence: ["E3"] })],
+    },
+  );
+  for (const audience of ["internal", "public"]) {
+    const g = genCmp(m, audience);
+    expect(g.r.code).toBe(0);
+    const rest = closing(g.text);
+    expect(rest).toContain("金額を再入力する。");
+    expect(rest).not.toContain("一括で出す。");
+    expect(rest).toContain("必要な対応は確定していません");
+    expect(rest).toContain("月末までに請求書を提出するため");
+    expect(rest).toContain("請求書の申請");
+  }
+});
+
+test("changed は対象版と比較元の両方に確認済みの根拠があるときだけ本文に残る", () => {
+  const m = cmp([
+    { ...change("changed", "請求書の申請", ["E3", "B1"]), summary: "片側だけの変更です。" },
+  ]);
+  const { text } = genCmp(m, "public");
+  expect(bodyOf(text)).not.toContain("片側だけの変更です。");
+  expect(closing(text)).toContain("片側だけの変更です。");
+});
+
+test("ストーリー図: internal の一覧は根拠を折りたたみで出し、public は出さない", () => {
+  const m = model({
+    evidence: [
+      ...evidence,
+      { id: "E9", kind: "code-verified", commit: COMMIT, path: "src/story-only.ts" },
+    ],
+    stories: [story({ evidence: ["E9"] })],
+  });
+  const int = generate(m, "internal").text;
+  const sec = int.slice(int.indexOf('id="stories"'), int.indexOf('id="features"'));
+  expect(sec).toContain("src/story-only.ts");
+  expect(sec).toContain("根拠を表示");
+  const pub = generate(m, "public").text;
+  expect(pub).not.toContain("story-only");
+  expect(pub).not.toContain("根拠を表示");
+});
+
+const featureList = (n: number, prefix = "機能") =>
+  Array.from({ length: n }, (_, i) => ({
+    name: `${prefix}${i}`,
+    purpose: "目的です。",
+    flow: [{ text: "押す。", evidence: ["E1"] }],
+  }));
+test("ストーリー図: 利用者と機能を別々に数える（合計 30 は通り、同名でも 31 は拒否する）", () => {
+  const n = (k: number) => featureList(k).map((f) => f.name);
+  const users = Array.from({ length: 15 }, (_, i) => `利用者${i}`);
+  const each = (who: string[], feats: string[]) =>
+    who.map((w, i) => story({ who: w, features: i === 0 ? feats.slice(0, 1) : [feats[i]] }));
+  const ok = model({ features: featureList(15), stories: each(users, n(15)) });
+  expect(cli("validate", setup(ok).file).code).toBe(0);
+  // 利用者 15 + 機能 16 = 31。利用者名「機能0」が機能名と一致しても別ノードとして数える。
+  const named = ["機能0", ...users.slice(1)];
+  const bad = each(named, n(16));
+  bad[0] = story({ who: "機能0", features: [n(16)[0], n(16)[15]] });
+  const r = cli("validate", setup(model({ features: featureList(16), stories: bad })).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("31");
+});
+
+test("構造エラーがあっても、文書規則の警告は表示される（終了コードは 1）", () => {
+  const m = model({ summary: "あ".repeat(61) + "。" });
+  (m.features[0].flow[0] as { evidence: string[] }).evidence = ["E404"];
+  const r = cli("validate", setup(m).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("E404");
+  expect(r.err).toContain("警告 model.summary");
+});
+
+test("文書規則: 対応しない括弧は除外せず、対応する括弧だけを除外する", () => {
+  const bad = proseErr("「適宜』を選ぶ。");
+  expect(bad.code).toBe(1);
+  expect(bad.err).toContain("曖昧語「適宜」");
+  expect(proseErr("「適宜」を選ぶ。").err).toBe("");
+});
+
+test("文書規則: 濁点付きの半角カナも表記ゆれとして、原文の半角表記で報告する", () => {
+  const r = proseErr("全角ＡＢＣのあとにｶﾞｲﾄﾞを開く。", "ガイド");
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("表記ゆれ「ｶﾞｲﾄﾞ」は「ガイド」に統一します");
+  expect(proseErr("ガイドを開く。", "ガイド").err).toBe("");
+});
+
+test("判断図: 結果だけの図の説明に「undefined」を出さない", () => {
+  const d = { start: "r1", nodes: [dresult("r1", "そのまま申請する。")] };
+  const { r, text } = generate(withDecision(d), "internal");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("undefined");
+  expect(text).toContain("対応を示す図");
 });

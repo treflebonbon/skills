@@ -16,7 +16,7 @@
 
 ## 検査の対象
 
-検査するのは、執筆した文章だけである。題名・要約・調査範囲（`scope.investigated` / `notInvestigated`）・目的・主張・未確認事項・用語の意味・矛盾・変更点の `who` / `summary` / `action` が対象になる。
+検査するのは、執筆した文章だけである。題名・要約・調査範囲（`scope.investigated` / `notInvestigated`）・目的・主張・未確認事項・用語の意味・矛盾・変更点の `who` / `summary` / `action`・ストーリーの `who` / `purpose`・判断図の質問・結果・選択肢のラベルが対象になる。
 
 次は除外する。
 

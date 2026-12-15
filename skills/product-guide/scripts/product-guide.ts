@@ -51,10 +51,18 @@ const width = (s: string) =>
     const x = c.codePointAt(0) ?? 0;
     return n + (x <= 0x7f || (x >= 0xff61 && x <= 0xff9f) ? 0.5 : 1);
   }, 0);
-const nfkc1 = (c: string) => {
-  const n = c.normalize("NFKC");
-  return n.length === c.length ? n : c;
-};
+// 全体を NFKC に正規化し、正規化後の各位置が原文のどこに当たるかも返す。
+// 濁点・半濁点（半角の ﾞ ﾟ や結合文字）は直前の文字と合成されるため、1 文字ずつではなくひとまとまりで正規化する。
+function normalized(s: string): { norm: string; at: [number, number][] } {
+  let norm = "";
+  const at: [number, number][] = [];
+  for (const m of s.matchAll(/[\s\S][\u3099\u309a\uff9e\uff9f\p{M}]*/gu)) {
+    const n = m[0].normalize("NFKC");
+    for (let k = 0; k < n.length; k++) at.push([m.index, m.index + m[0].length]);
+    norm += n;
+  }
+  return { norm, at };
+}
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // 執筆した文章 1 件を検査して違反の文言を返す。fixed は操作名と用語集の語（原文のまま固定）。
@@ -65,7 +73,10 @@ function checkProse(text: string, fixed: string[]): string[] {
   let prose = text.replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "");
   for (let prev = ""; prev !== prose;) {
     prev = prose;
-    prose = prose.replace(/[「『（(“][^「『（(“」』）)”]*[」』）)”]/g, "");
+    prose = prose.replace(
+      /「[^「『（(“」』）)”]*」|『[^「『（(“」』）)”]*』|（[^「『（(“」』）)”]*）|\([^「『（(“」』）)”]*\)|“[^「『（(“」』）)”]*”/g,
+      "",
+    );
   }
   const ordered = [...fixed].sort((a, b) => b.length - a.length);
   // 操作名と用語集の語は、長さ・曖昧語の検査の前に取り除く（writing-rules.md）。
@@ -76,10 +87,10 @@ function checkProse(text: string, fixed: string[]): string[] {
       out.push(`1 文が ${len} 字です（${WRITING.maxSentence} 字以内）`);
   }
   for (const w of WRITING.vague) if (rest.includes(w)) out.push(`曖昧語「${w}」があります`);
-  const norm = [...prose].map(nfkc1).join("");
+  const { norm, at } = normalized(prose);
   const ascii = /[A-Za-z0-9]/;
   for (const f of ordered) {
-    const key = [...f].map(nfkc1).join("").replace(new RegExp(SEP, "g"), "");
+    const key = normalized(f).norm.replace(new RegExp(SEP, "g"), "");
     if (!key) continue;
     // 語の両端が英数字なら、別の英単語の途中（paid の id など）には一致させない。
     // 末尾は長音「ー」だけを語の一部として取り込む（区切りの「・」「-」は次の語との境目）。
@@ -87,7 +98,7 @@ function checkProse(text: string, fixed: string[]): string[] {
     const after = ascii.test(key.at(-1)!) ? "(?![A-Za-z0-9])" : "";
     const re = new RegExp(before + [...key].map(escRe).join(SEP) + "ー*" + after, "giu");
     for (const m of norm.matchAll(re)) {
-      const got = prose.slice(m.index, m.index + m[0].length);
+      const got = prose.slice(at[m.index][0], at[m.index + m[0].length - 1][1]);
       if (got !== f) out.push(`表記ゆれ「${got}」は「${f}」に統一します`);
     }
   }
@@ -617,8 +628,15 @@ function validate(input: Json): {
   });
 
   conflicts.forEach((c, i) => {
-    if (c.feature && !features.some((f) => f.name === c.feature))
-      err(`model.conflicts[${i}].feature`, `機能「${c.feature}」は model.features にありません`);
+    if (
+      c.feature &&
+      !features.some((f) => f.name === c.feature) &&
+      !changes.some((x) => x.feature === c.feature)
+    )
+      err(
+        `model.conflicts[${i}].feature`,
+        `機能「${c.feature}」は model.features にも model.changes にもありません`,
+      );
   });
 
   const proposedNames = new Set(
@@ -665,10 +683,12 @@ function validate(input: Json): {
   });
   if (stories.length > MAX_STORIES)
     err("model.stories", `ストーリーは ${MAX_STORIES} 件までです（${stories.length} 件）`);
-  const storyNodes = new Set([...stories.map((s) => s.who), ...stories.flatMap((s) => s.features)]);
+  // 描画と同じく、利用者と機能は別の枠なので、同名でも別々に数えて合計する。
+  const storyNodes =
+    new Set(stories.map((s) => s.who)).size + new Set(stories.flatMap((s) => s.features)).size;
   const storyEdges = stories.reduce((n, s) => n + s.features.length, 0);
-  if (storyNodes.size > MAX_DIAGRAM_NODES)
-    err("model.stories", `図のノードが ${MAX_DIAGRAM_NODES} 個を超えます（${storyNodes.size} 個）`);
+  if (storyNodes > MAX_DIAGRAM_NODES)
+    err("model.stories", `図のノードが ${MAX_DIAGRAM_NODES} 個を超えます（${storyNodes} 個）`);
   if (storyEdges > MAX_DIAGRAM_EDGES)
     err("model.stories", `図の辺が ${MAX_DIAGRAM_EDGES} 本を超えます（${storyEdges} 本）`);
 
@@ -746,6 +766,9 @@ function validate(input: Json): {
 // ---- 投影 ----
 const HELD_ACTION =
   "必要な対応は確定していません。巻末の「コードと業務判断の食い違い」を確認してください。";
+// 確認できていない手順が外れた位置に差し込む印。巻末の「確認できていない事項」へ誘導する。
+const GAP_POINTER = "巻末の「確認できていない事項」を確認してください。";
+const GAP = { text: `ここに確認できていない手順があります。${GAP_POINTER}`, gap: true as const };
 // 出力に渡す項目だけを新しいデータへ写す。public は根拠・コミット ID を含めない。
 function project(m: Model, audience: Audience) {
   const internal = audience === "internal";
@@ -762,8 +785,11 @@ function project(m: Model, audience: Audience) {
   const dropped: string[] = [];
   const confirmed = (ids: string[]) =>
     ids.some((id) => ["code-verified", "approved-decision"].includes(find(id).kind));
-  const keep = <T extends { evidence: string[] }>(xs: T[], label: (x: T) => string) =>
-    xs.filter((x) => confirmed(x.evidence) || (dropped.push(label(x)), false));
+  const keep = <T extends { evidence: string[] }>(
+    xs: T[],
+    label: (x: T) => string,
+    ok: (x: T) => boolean = (x) => confirmed(x.evidence),
+  ) => xs.filter((x) => ok(x) || (dropped.push(label(x)), false));
   const claim = (x: Claim) => ({
     text: x.text,
     ...(x.group ? { group: x.group } : {}),
@@ -834,12 +860,29 @@ function project(m: Model, audience: Audience) {
   };
   const feature = (f: Feature) => {
     const claims = (xs: Claim[]) => keep(xs, (x) => `${f.name}: ${x.text}`).map(claim);
+    // 手順は、外れた位置に印を差し込む（前後の確認済みの手順を連続した流れに見せない）。全手順が外れたときは印も出さない。
+    const flow = (xs: Claim[]) => {
+      const out: (ReturnType<typeof claim> | typeof GAP)[] = [];
+      let gap = false;
+      for (const x of xs) {
+        if (!confirmed(x.evidence)) {
+          dropped.push(`${f.name}: ${x.text}`);
+          gap = true;
+          continue;
+        }
+        if (gap) out.push(GAP);
+        gap = false;
+        out.push(claim(x));
+      }
+      if (gap && out.length) out.push(GAP);
+      return out;
+    };
     return {
       name: f.name,
       availability: f.availability,
       purpose: f.purpose,
       operations: f.operations,
-      flow: claims(f.flow),
+      flow: flow(f.flow),
       conditions: claims(f.conditions),
       exceptions: claims(f.exceptions),
       constraints: claims(f.constraints),
@@ -849,18 +892,32 @@ function project(m: Model, audience: Audience) {
       decision: decision(f, held.has(f.name)),
     };
   };
-  const changes = keep(m.changes, (x) => `${x.feature}: ${x.who} ${x.summary}`).map((x) => ({
+  const actionOf = (x: Change) => (held.has(x.feature) ? HELD_ACTION : x.action);
+  // changed は、対象版と比較元の両方に確認した根拠があるときだけ本文に残す。
+  const confirmedOn = (x: Change, side: Side) =>
+    confirmed(x.evidence.filter((id) => find(id).version === side));
+  const changes = keep(
+    m.changes,
+    (x) => `${x.feature}: ${x.who} ${x.summary}（必要な対応: ${actionOf(x)}）`,
+    (x) =>
+      x.status === "changed"
+        ? confirmedOn(x, "target") && confirmedOn(x, "baseline")
+        : confirmed(x.evidence),
+  ).map((x) => ({
     feature: x.feature,
     status: x.status,
     who: x.who,
     summary: x.summary,
-    action: held.has(x.feature) ? HELD_ACTION : x.action,
+    action: actionOf(x),
     ...cite(x.evidence),
   }));
   const current = m.features.filter((f) => f.availability !== "proposed").map(feature);
   const proposed = m.features.filter((f) => f.availability === "proposed").map(feature);
   // ストーリー図は、確認した根拠のある話だけ（提案中の機能は validate が参照を拒否済み）。unconfirmed より先に評価する。
-  const stories = keep(m.stories ?? [], (s) => `ストーリー: ${s.who} ${s.purpose}`).map((s) => ({
+  const stories = keep(
+    m.stories ?? [],
+    (s) => `ストーリー: ${s.who} ${s.purpose}（${s.features.join("、")}）`,
+  ).map((s) => ({
     who: s.who,
     purpose: s.purpose,
     features: s.features,
@@ -1344,7 +1401,12 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
 
 // ストーリー図。左に「誰が」、右に「どの機能を」を区分の枠で並べ、目的を辺のラベルにする。
 // 同じ利用者・同じ機能は 1 つの枠にまとめる。配置できなければ例外。
-async function storyDiagram(title: string, stories: View["stories"], id: string) {
+async function storyDiagram(
+  title: string,
+  stories: View["stories"],
+  id: string,
+  cite: (c: { evidence?: Evidence[] }) => string,
+) {
   const whos = [...new Set(stories.map((s) => s.who))];
   const feats = [...new Set(stories.flatMap((s) => s.features))];
   const boxes = new Map<string, Box>();
@@ -1398,11 +1460,11 @@ async function storyDiagram(title: string, stories: View["stories"], id: string)
     groups,
     edges,
     caption,
-    alt: storyList(stories),
+    alt: storyList(stories, cite),
   });
 }
-const storyList = (stories: View["stories"]) =>
-  `<ul>${stories.map((s) => `<li>${esc(s.who)}が、${esc(s.purpose)}、${s.features.map((f) => `「${esc(f)}」`).join("、")}を使います。</li>`).join("")}</ul>`;
+const storyList = (stories: View["stories"], cite: (c: { evidence?: Evidence[] }) => string) =>
+  `<ul>${stories.map((s) => `<li>${esc(s.who)}が、${esc(s.purpose)}、${s.features.map((f) => `「${esc(f)}」`).join("、")}を使います。${cite(s)}</li>`).join("")}</ul>`;
 
 // ---- 状態遷移図（ELK.js） ----
 type StatesView = NonNullable<View["current"][number]["states"]>;
@@ -1481,7 +1543,10 @@ async function decisionDiagram(
       .join("")}</ul>`;
   };
   const count = nodes.filter((n) => n.question !== undefined).length;
-  const caption = `この図は ${count} 件の質問への答えを選んで進み、取るべき対応にたどり着く流れを示します。最初の質問は「${nodes[0].question}」です。`;
+  const caption =
+    nodes[0].question === undefined
+      ? "この図は、取るべき対応を示す図です。"
+      : `この図は ${count} 件の質問への答えを選んで進み、取るべき対応にたどり着く流れを示します。最初の質問は「${nodes[0].question}」です。`;
   return elkFigure("decision", name, id, {
     root,
     boxes,
@@ -1513,13 +1578,16 @@ async function render(v: View): Promise<string> {
         f.decision,
         await decisionDiagram(f.name, f.decision, `dg${figures.size + 1}`, (c) => evidenceHtml(c)),
       );
-    if (!f.flow.length) continue;
+    const steps = f.flow.filter((x): x is Exclude<typeof x, typeof GAP> => !("gap" in x));
+    // 確認済みの手順の間に外れた手順があれば、完全な順序を示せないので流れ図は出さない。
+    if (!steps.length || f.flow.some((x, i) => "gap" in x && i > 0 && i < f.flow.length - 1))
+      continue;
     const id = `dg${figures.size + 1}`;
     figures.set(
       f,
-      f.flow.some((step) => "group" in step)
-        ? await nestedFlowDiagram(f.name, f.flow, id)
-        : flowDiagram(f.name, f.flow, id),
+      steps.some((step) => "group" in step)
+        ? await nestedFlowDiagram(f.name, steps, id)
+        : flowDiagram(f.name, steps, id),
     );
   }
   // 状態遷移図は、図と同じ内容の遷移表を併記する。内部 ID は st1, st2, ...。
@@ -1535,7 +1603,7 @@ async function render(v: View): Promise<string> {
     stateFigs.set(f, await stateDiagram(f.name, f.states, `st${stateFigs.size + 1}`, table));
   }
   const storyHtml = v.stories.length
-    ? `<section id="stories"><h2><a href="#stories">ストーリー</a></h2>${await storyDiagram(v.title, v.stories, "dgs")}</section>`
+    ? `<section id="stories"><h2><a href="#stories">ストーリー</a></h2>${await storyDiagram(v.title, v.stories, "dgs", evidenceHtml)}</section>`
     : "";
   const contents: { id: string; label: string; status?: string }[] = [
     ...(v.baseline ? [{ id: "changes", label: "前回からの変更点" }] : []),
@@ -1554,10 +1622,10 @@ async function render(v: View): Promise<string> {
   const tocSelectors = contents.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
   const current = `${tocSelectors.join(",")}{font-weight:700}${tocSelectors.map((x) => `${x}::before`).join(",")}{content:"\\25B6 "}`;
   type F = (typeof v.current)[number];
-  type C = F["flow"][number];
-  const list = (tag: "ol" | "ul", items: C[]) =>
+  type C = Exclude<F["flow"][number], typeof GAP>;
+  const list = (tag: "ol" | "ul", items: (C | typeof GAP)[]) =>
     items.length
-      ? `<${tag}>${items.map((item) => `<li>${"group" in item ? `<span class="muted">［${esc((item as { group: string[] }).group.join(" / "))}］</span>` : ""}${esc(item.text)}${evidenceHtml(item)}</li>`).join("")}</${tag}>`
+      ? `<${tag}>${items.map((item) => ("gap" in item ? `<li>${esc(item.text)}</li>` : `<li>${"group" in item ? `<span class="muted">［${esc((item as { group: string[] }).group.join(" / "))}］</span>` : ""}${esc(item.text)}${evidenceHtml(item)}</li>`)).join("")}</${tag}>`
       : "";
   const section = (label: string, items: C[]) =>
     items.length ? `<h4>${label}</h4>${list("ul", items)}` : "";
@@ -1570,7 +1638,7 @@ async function render(v: View): Promise<string> {
       ? `<h4>画面上の表記</h4><ul>${f.operations.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`
       : "") +
     (f.flow.length
-      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>流れ図</h4>${figures.get(f)}`
+      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>流れ図</h4>${figures.get(f) ?? `<p>確認できていない手順が途中にあるため、流れ図は出しません。${GAP_POINTER}</p>`}`
       : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
     (stateFigs.has(f) ? `<h4>状態遷移図</h4>${stateFigs.get(f)}` : "") +
     (f.decision ? `<h4>判断図</h4>${figures.get(f.decision)}` : "") +
@@ -1640,8 +1708,8 @@ function load(path: string): Model {
     return fail(1, `${path}: モデルを読めません（${(e as Error).message}）`);
   }
   const { errors, warnings, model } = validate(json);
-  if (!model) return fail(1, ...errors);
   if (warnings?.length) console.error(warnings.join("\n"));
+  if (!model) return fail(1, ...errors);
   return model;
 }
 
