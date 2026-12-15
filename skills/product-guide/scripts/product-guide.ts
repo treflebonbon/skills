@@ -683,19 +683,28 @@ function edgeSvg(name: string, p: { x: number; y: number }[]) {
   );
 }
 
+// 図の種類ごとの読み上げ名。後続の図種は、ここへ 1 行足して使う。
+const KINDS = { flow: "流れの図" } as const;
+type DiagramKind = keyof typeof KINDS;
+type Box4 = { x: number; y: number; width: number; height: number };
+
+// 図の枠。外形（viewBox）は呼び出し側が全ノード・辺・ラベルから計算して渡す。alt は図と同じ内容の
+// 文章か表の HTML で、図の直後に併記する（流れの図は本文の手順リストが担うので渡さない）。
 function figureSvg(
+  kind: DiagramKind,
   name: string,
   id: string,
-  size: { width?: number; height?: number },
+  size: Box4,
   body: string,
   caption: string,
+  alt = "",
 ) {
-  const W = num(name, size.width);
-  const H = num(name, size.height);
+  const [x, y, W, H] = [size.x, size.y, size.width, size.height].map((v) => num(name, v));
+  const readout = `${esc(name)}の${KINDS[kind]}`;
   return (
-    `<figure class="flow"><div class="diagram" tabindex="0" role="region" aria-label="${esc(name)}の流れの図（スクロールできます）">` +
-    `<svg role="img" aria-labelledby="${id}-title" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-size="${PX}">` +
-    `<title id="${id}-title">${esc(name)}の流れの図</title>${body}</svg></div><figcaption>${esc(caption)}</figcaption></figure>`
+    `<figure class="flow"><div class="diagram" tabindex="0" role="region" aria-label="${readout}（スクロールできます）">` +
+    `<svg role="img" aria-labelledby="${id}-title" viewBox="${x} ${y} ${W} ${H}" width="${W}" height="${H}" font-size="${PX}">` +
+    `<title id="${id}-title">${readout}</title>${body}</svg></div><figcaption>${esc(caption)}</figcaption>${alt}</figure>`
   );
 }
 
@@ -728,7 +737,15 @@ function flowDiagram(name: string, steps: Step[], id: string) {
     .slice(1)
     .map((_, i) => edgeSvg(name, graph.edge(`n${i}`, `n${i + 1}`).points));
   const caption = `この図は ${steps.length} 件の手順を上から下へ順に示します。${firstLast(steps)}`;
-  return figureSvg(name, id, graph.graph(), edges.join("") + nodes.join(""), caption);
+  const { width = NaN, height = NaN } = graph.graph(); // 未設定は num() が配置失敗にする
+  return figureSvg(
+    "flow",
+    name,
+    id,
+    { x: 0, y: 0, width, height },
+    edges.join("") + nodes.join(""),
+    caption,
+  );
 }
 
 // ---- 入れ子の流れの図（ELK.js） ----
@@ -747,6 +764,7 @@ type ElkEdge = {
   id: string;
   sources: string[];
   targets: string[];
+  labels?: { id: string; text?: string; x?: number; y?: number; width: number; height: number }[];
   sections?: {
     startPoint: { x: number; y: number };
     bendPoints?: { x: number; y: number }[];
@@ -754,9 +772,13 @@ type ElkEdge = {
   }[];
 };
 
-// ELK.js は入れ子のフローを描くときだけ読む。同期実行の worker は `self` があると worker 側として
-// 動いてしまう（Bun は `self` を持つ）ため、読み込み中だけ `self` を隠す。
-async function elk(): Promise<{ layout(g: object): Promise<object> }> {
+// ELK.js は入れ子のフローと、後続の図種を描くときだけ読む。生成の 1 回の実行で 1 回だけ初期化して使い回す。
+// 同期実行の worker は `self` があると worker 側として動いてしまう（Bun は `self` を持つ）ため、
+// 読み込み中だけ `self` を隠す。
+type Elk = { layout(g: object): Promise<object> };
+let elkInstance: Promise<Elk> | undefined;
+const elk = () => (elkInstance ??= initElk());
+async function initElk(): Promise<Elk> {
   const g = globalThis as { self?: unknown };
   const saved = g.self;
   g.self = undefined;
@@ -769,16 +791,118 @@ async function elk(): Promise<{ layout(g: object): Promise<object> }> {
   }
 }
 
+// ELK.js で配置する図の共通部分。後続の図種は、ノード（枠の寸法つき）・区分の枠・ラベル付きの辺を渡す。
+// 同じ 2 ノードの間の複数の辺と自己ループも、辺ごとの ID で欠落なく描く。配置できなければ例外。
+const MAX_DIAGRAM_NODES = 30;
+const MAX_DIAGRAM_EDGES = 60;
+const PAD = 16;
+type DiagramEdge = { from: string; to: string; label?: string };
+async function elkFigure(
+  kind: DiagramKind,
+  name: string,
+  id: string,
+  d: {
+    root: ElkNode; // children は区分（groups）とノードの木。edges は渡さない
+    boxes: Map<string, Box>; // ノード ID -> 枠の寸法と文言
+    groups: Map<string, string>; // 区分 ID -> 枠の見出し
+    edges: DiagramEdge[];
+    caption: string;
+    alt?: string;
+  },
+) {
+  if (d.boxes.size > MAX_DIAGRAM_NODES)
+    layoutFail(name, `ノードが ${MAX_DIAGRAM_NODES} 個を超え、配置できません`);
+  if (d.edges.length > MAX_DIAGRAM_EDGES)
+    layoutFail(name, `辺が ${MAX_DIAGRAM_EDGES} 本を超え、配置できません`);
+  const labels = d.edges.map((e) => (e.label ? wrap(e.label, 160) : undefined));
+  d.root.edges = d.edges.map((e, i) => ({
+    id: `e${i}`,
+    sources: [e.from],
+    targets: [e.to],
+    ...(labels[i]
+      ? {
+          labels: [
+            {
+              id: `l${i}`,
+              text: e.label,
+              width: Math.max(...labels[i]!.map(textWidth)) + 8,
+              height: labels[i]!.length * 20,
+            },
+          ],
+        }
+      : {}),
+  }));
+  let laid: ElkNode;
+  try {
+    laid = (await (await elk()).layout(d.root)) as ElkNode;
+  } catch (e) {
+    return layoutFail(name, (e as Error).message);
+  }
+  const found = new Map<string, ElkNode>();
+  const collect = (n: ElkNode) => {
+    found.set(n.id, n);
+    n.children?.forEach(collect);
+  };
+  collect(laid);
+  const at = (nid: string) => found.get(nid) ?? layoutFail(name, "配置結果に枠がありません");
+  // 外形は、配置結果の全体の大きさではなく、描くものすべて（枠・辺・ラベル）から計算し直す。
+  let [x0, y0, x1, y1] = [0, 0, num(name, laid.width), num(name, laid.height)];
+  const grow = (x: number, y: number, w = 0, h = 0) => {
+    [x0, y0] = [Math.min(x0, x - PAD), Math.min(y0, y - PAD)];
+    [x1, y1] = [Math.max(x1, x + w + PAD), Math.max(y1, y + h + PAD)];
+  };
+  const frames = [...d.groups]
+    .map(([gid, label]) => {
+      const n = at(gid);
+      const [x, y, w, h] = [n.x, n.y, n.width, n.height].map((v) => num(name, v));
+      grow(x, y, w, h);
+      return `<g class="group"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/><text x="${num(name, x + 12)}" y="${num(name, y + 22)}" font-weight="bold">${esc(label)}</text></g>`;
+    })
+    .join("");
+  const nodes = [...d.boxes].map(([nid, box]) => {
+    const n = at(nid) as Required<ElkNode>;
+    grow(n.x, n.y, n.width, n.height);
+    return nodeSvg(name, box, n);
+  });
+  const laidEdges = new Map((laid.edges ?? []).map((e) => [e.id, e]));
+  const edges = d.edges.map((_, i) => {
+    const e = laidEdges.get(`e${i}`);
+    const sec = e?.sections?.[0];
+    if (!e || !sec) return layoutFail(name, "配置結果に矢印の経路がありません");
+    const pts = [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint];
+    pts.forEach((pt) => grow(pt.x, pt.y));
+    const lab = e.labels?.[0];
+    let text = "";
+    if (lab && labels[i]) {
+      const [lx, ly, lw, lh] = [lab.x, lab.y, lab.width, lab.height].map((v) => num(name, v));
+      grow(lx, ly, lw, lh);
+      text = labels[i]!.map(
+        (l, j) =>
+          `<text x="${num(name, lx + 4)}" y="${num(name, ly + 15 + j * 20)}" paint-order="stroke" stroke="var(--bg)" stroke-width="4">${esc(l)}</text>`,
+      ).join("");
+    }
+    return edgeSvg(name, pts) + text;
+  });
+  return figureSvg(
+    kind,
+    name,
+    id,
+    { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+    frames + edges.join("") + nodes.join(""),
+    d.caption,
+    d.alt,
+  );
+}
+
 // 入れ子の業務区分（group）を持つ flow を、区分の枠で囲んだ SVG にする。配置できなければ例外。
 async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
   if (steps.length > MAX_STEPS) layoutFail(name, `手順が ${MAX_STEPS} 件を超え、配置できません`);
   if (steps.some((s) => (s.group?.length ?? 0) > MAX_GROUP_DEPTH))
     layoutFail(name, `業務区分の入れ子が ${MAX_GROUP_DEPTH} 段を超え、配置できません`);
-  const boxes = steps.map(stepBox);
+  const boxes = new Map(steps.map((s, i) => [`n${i}`, stepBox(s, i)]));
   const root: ElkNode = {
     id: "root",
     children: [],
-    edges: [],
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
@@ -790,7 +914,8 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
       "elk.layered.spacing.nodeNodeBetweenLayers": "36",
     },
   };
-  const groups = new Map<string, { node: ElkNode; label: string }>();
+  const groups = new Map<string, string>();
+  const edges: DiagramEdge[] = [];
   // 同じ区分でも、手順が連続している間だけ 1 つの枠にする。離れた手順を 1 枠へ集めると、
   // 区分をまたいで往復する流れで矢印が枠の外を大きく迂回し、上から下への順に読めなくなる。
   const live: { label: string; node: ElkNode }[] = [];
@@ -809,7 +934,7 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
           "elk.nodeSize.minimum": `(${textWidth(label) + 24},40)`,
         },
       };
-      groups.set(node.id, { node, label });
+      groups.set(node.id, label);
       (live.at(-1)?.node ?? root).children!.push(node);
       live.push({ label, node });
     }
@@ -818,47 +943,31 @@ async function nestedFlowDiagram(name: string, steps: Step[], id: string) {
   steps.forEach((s, i) => {
     parentOf(s.group ?? []).children!.push({
       id: `n${i}`,
-      width: boxes[i].width,
-      height: boxes[i].height,
+      width: boxes.get(`n${i}`)!.width,
+      height: boxes.get(`n${i}`)!.height,
     });
-    if (i) root.edges!.push({ id: `e${i}`, sources: [`n${i - 1}`], targets: [`n${i}`] });
-  });
-  let laid: ElkNode;
-  try {
-    laid = (await (await elk()).layout(root)) as ElkNode;
-  } catch (e) {
-    return layoutFail(name, (e as Error).message);
-  }
-  const found = new Map<string, ElkNode>();
-  const collect = (n: ElkNode) => {
-    found.set(n.id, n);
-    n.children?.forEach(collect);
-  };
-  collect(laid);
-  const at = (nid: string) => found.get(nid) ?? layoutFail(name, "配置結果に枠がありません");
-  const frames = [...groups.values()]
-    .map(({ node, label }) => {
-      const n = at(node.id);
-      const [x, y, w, h] = [n.x, n.y, n.width, n.height].map((v) => num(name, v));
-      return `<g class="group"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/><text x="${num(name, x + 12)}" y="${num(name, y + 22)}" font-weight="bold">${esc(label)}</text></g>`;
-    })
-    .join("");
-  const nodes = boxes.map((box, i) => nodeSvg(name, box, at(`n${i}`) as Required<ElkNode>));
-  const edges = (laid.edges ?? []).map((e) => {
-    const sec = e.sections?.[0];
-    if (!sec) return layoutFail(name, "配置結果に矢印の経路がありません");
-    return edgeSvg(name, [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]);
+    if (i) edges.push({ from: `n${i - 1}`, to: `n${i}` });
   });
   const names = [...new Set(steps.flatMap((s) => s.group ?? []))];
   const caption = `この図は ${steps.length} 件の手順を、業務区分（${names.join("、")}）の枠で囲んで上から下へ順に示します。入れ子の区分は外側の枠の中に内側の枠が入ります。${firstLast(steps)}`;
-  return figureSvg(name, id, laid, frames + edges.join("") + nodes.join(""), caption);
+  return elkFigure("flow", name, id, { root, boxes, groups, edges, caption });
 }
 
 async function render(v: View): Promise<string> {
-  const nested = new Map<unknown, string>(); // group を持つ flow だけ ELK.js（非同期）で先に配置する
-  for (const [i, f] of [...v.current, ...v.proposed].entries())
-    if (f.flow.some((step) => "group" in step))
-      nested.set(f, await nestedFlowDiagram(f.name, f.flow, `nested-${i}-flow`));
+  // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
+  // 文字列（機能名・識別子）と分離し、public の漏洩検査と短い識別子の衝突を起こさない。
+  // group を持つ flow だけ ELK.js（非同期）、それ以外は Dagre で配置する。
+  const figures = new Map<unknown, string>();
+  for (const f of [...v.current, ...v.proposed]) {
+    if (!f.flow.length) continue;
+    const id = `dg${figures.size + 1}`;
+    figures.set(
+      f,
+      f.flow.some((step) => "group" in step)
+        ? await nestedFlowDiagram(f.name, f.flow, id)
+        : flowDiagram(f.name, f.flow, id),
+    );
+  }
   const contents: { id: string; label: string; status?: string }[] = [
     ...(v.baseline ? [{ id: "changes", label: "前回からの変更点" }] : []),
     { id: "scope", label: "調査範囲" },
@@ -901,7 +1010,7 @@ async function render(v: View): Promise<string> {
       ? `<h4>画面上の表記</h4><ul>${f.operations.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`
       : "") +
     (f.flow.length
-      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${nested.get(f) ?? flowDiagram(f.name, f.flow, `${id}-flow`)}`
+      ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>通常の流れの図</h4>${figures.get(f)}`
       : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
     "</section>";
   const ver = `${v.version.name ? `${esc(v.version.name)} / ` : ""}確認日 ${esc(v.version.confirmedOn)}`;

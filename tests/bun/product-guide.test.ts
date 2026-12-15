@@ -417,6 +417,22 @@ function nestedModel() {
   return m;
 }
 
+test("図の内部 ID は図の出現順の連番で、機能名や識別子に由来しない", () => {
+  const { r, text } = generate(nestedModel(), "internal");
+  expect(r.code).toBe(0);
+  const ids = [...text.matchAll(/<svg [^>]*aria-labelledby="([^"]+)"/g)].map((x) => x[1]);
+  expect(ids).toEqual(["dg1-title", "dg2-title", "dg3-title"]);
+  expect(text).not.toMatch(/id="(?:feature|nested)-\d+-flow-title"/);
+});
+
+test("public: 図の内部 ID と同じ綴りの短い識別子が根拠にあっても、正当な生成は拒否されない", () => {
+  const m = model();
+  m.evidence[0].symbol = "dg1";
+  const g = generate(m, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toContain('aria-labelledby="dg1-title"');
+});
+
 test("入れ子の業務区分を持つ flow は ELK.js の SVG 図になり、文章説明も同じモデルに由来する", () => {
   const { r, text } = generate(nestedModel(), "internal");
   expect(r.code).toBe(0);
