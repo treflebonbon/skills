@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -14,6 +14,9 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dir, "../..");
 const run = resolve(root, "lib/bun/run");
 const script = resolve(root, "skills/product-guide/scripts/product-guide.ts");
+// 各テストは CLI を子プロセスで起動し、図の配置（ELK）も含む。bun の既定 5 秒では、負荷時や遅い CI で境界に近い。
+setDefaultTimeout(30_000);
+
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 function cli(...args: string[]) {
