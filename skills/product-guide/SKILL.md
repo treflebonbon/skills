@@ -17,8 +17,9 @@ disable-model-invocation: true
 5. TypeScript/JavaScript のソースは、手順 2 で `collect-evidence` により対象版の構文上の根拠（シンボルと位置）を集められる（下記）。他の言語は、対象版のソースを読み、その根拠を `evidence` に手で記録する（自動抽出はない）。
 6. 調査中に見つけたコードと承認済み判断の食い違いは、ユーザーが触れていない機能でも `conflicts` に記録する（機能の追加は不要）。
 7. 比較で baseline にも `collect-evidence` を使うときは、baseline 側の ID を `BG1`… に付け替え、各根拠に `"version": "baseline"` を足してから結合する。
-8. `validate` で検証し、`generate` で出力する。
-9. 最終報告に次を書く: 記録した `conflicts`（値は伏せず、両方の主張）、`unconfirmed` に回した項目、断った依頼とその理由。
+8. 文章は[文書規則](references/writing-rules.md)に従って書く。機械検査される規則（1 文 60 字、曖昧語、表記ゆれ）は、モデルに `"writingRules": "1"` を書くと `validate` / `generate` でエラーになる。書かなければ警告だけで生成できる。新規のモデルには `"writingRules": "1"` を付ける。
+9. `validate` で検証し、`generate` で出力する。
+10. 最終報告に次を書く: 記録した `conflicts`（値は伏せず、両方の主張）、`unconfirmed` に回した項目、断った依頼とその理由。
 
 ```bash
 skill_dir="<読み込んだ SKILL.md の絶対パスの親 directory>"
