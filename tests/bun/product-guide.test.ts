@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -14,11 +14,21 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dir, "../..");
 const run = resolve(root, "lib/bun/run");
 const script = resolve(root, "skills/product-guide/scripts/product-guide.ts");
+// 各テストは CLI を子プロセスで起動し、図の配置（ELK）も含む。bun の既定 5 秒では、負荷時や遅い CI で境界に近い。
+setDefaultTimeout(30_000);
+
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 function cli(...args: string[]) {
-  const p = Bun.spawnSync([run, "run", script, ...args], { stderr: "pipe", stdout: "pipe" });
-  return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+  const p = Bun.spawnSync([run, "run", script, ...args], {
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  return {
+    code: p.exitCode,
+    out: p.stdout.toString(),
+    err: p.stderr.toString(),
+  };
 }
 
 const evidence = [
@@ -38,7 +48,10 @@ function model(patch: Record<string, unknown> = {}) {
     title: "請求書申請ガイド",
     summary: "経理担当者が請求書を申請する手順です。",
     target: { commit: COMMIT, versionName: "v1.2", confirmedOn: "2026-11-13" },
-    scope: { investigated: ["請求書の申請"], notInvestigated: ["請求書の取消"] },
+    scope: {
+      investigated: ["請求書の申請"],
+      notInvestigated: ["請求書の取消"],
+    },
     evidence,
     glossary: [{ term: "締め日", meaning: "月次の申請受付の終了日" }],
     unconfirmed: ["承認者の代理設定の有無"],
@@ -73,6 +86,19 @@ function model(patch: Record<string, unknown> = {}) {
   };
 }
 
+// 版つきの文書規則では、食い違いに機能名が要る。
+const STRICT = {
+  writingRules: "1",
+  conflicts: [
+    {
+      summary: "上限額の扱いが異なります。",
+      feature: "請求書の申請",
+      code: { text: "上限は 100 万円です。", evidence: ["E1"] },
+      decision: { text: "上限は 200 万円とする方針です。", evidence: ["E2"] },
+    },
+  ],
+};
+
 function setup(m: unknown) {
   const dir = mkdtempSync(join(tmpdir(), "product-guide-"));
   const file = join(dir, "model.json");
@@ -84,7 +110,12 @@ function generate(m: unknown, audience: string) {
   const s = setup(m);
   const r = cli("generate", s.file, "--audience", audience, "--out", s.out);
   const html = join(s.out, `${COMMIT}-${audience}`, "index.html");
-  return { ...s, r, html, text: existsSync(html) ? readFileSync(html, "utf8") : "" };
+  return {
+    ...s,
+    r,
+    html,
+    text: existsSync(html) ? readFileSync(html, "utf8") : "",
+  };
 }
 
 test("internal: 比較元なしで単体 HTML を生成し、根拠を辿れる", () => {
@@ -124,21 +155,34 @@ test("validate は不正なモデルを理由付きで拒否する", () => {
     expect(r.err).toContain(reason);
   };
   bad(model({ target: { commit: "abc123", confirmedOn: "2026-11-13" } }), "40 桁");
-  bad(model({ target: { commit: COMMIT.toUpperCase(), confirmedOn: "2026-11-13" } }), "40 桁");
   bad(
-    model({ evidence: [{ ...evidence[0], commit: "f".repeat(40) }, ...evidence.slice(1)] }),
+    model({
+      target: { commit: COMMIT.toUpperCase(), confirmedOn: "2026-11-13" },
+    }),
+    "40 桁",
+  );
+  bad(
+    model({
+      evidence: [{ ...evidence[0], commit: "f".repeat(40) }, ...evidence.slice(1)],
+    }),
     "対象版と一致しません",
   );
   bad(
-    model({ evidence: [{ id: "E1", kind: "code-verified", path: "a.ts" }, ...evidence.slice(1)] }),
+    model({
+      evidence: [{ id: "E1", kind: "code-verified", path: "a.ts" }, ...evidence.slice(1)],
+    }),
     "コミット ID が必要",
   );
   bad(
-    model({ features: [{ name: "x", purpose: "y", flow: [{ text: "a", evidence: ["E9"] }] }] }),
+    model({
+      features: [{ name: "x", purpose: "y", flow: [{ text: "a", evidence: ["E9"] }] }],
+    }),
     "存在しない根拠",
   );
   bad(
-    model({ features: [{ name: "x", purpose: "y", flow: [{ text: "a", evidence: [] }] }] }),
+    model({
+      features: [{ name: "x", purpose: "y", flow: [{ text: "a", evidence: [] }] }],
+    }),
     "1 件以上",
   );
   bad(
@@ -198,7 +242,6 @@ test("public は根拠・コミット ID・パス・シンボルを出さない"
   expect(g.text).not.toContain("submitInvoice");
   expect(g.text).not.toContain("<details");
   expect(g.text).toContain("v1.2");
-  expect(g.text).toContain("コードで確認");
 });
 
 test("目次リンクと見出しリンクの飛び先 ID が実在する", () => {
@@ -220,7 +263,7 @@ test("必要な対応は手順の前に、例外は図の前に読める", () =>
     ...m.features[0],
     exceptions: [{ text: "締め日を過ぎたら経理に連絡する。", evidence: ["E2"] }],
   };
-  const { r, text } = generate({ ...m, features: [first] }, "public");
+  const { r, text } = generate({ ...m, conflicts: [], features: [first] }, "public");
   expect(r.code).toBe(0);
   const actions = text.indexOf("金額を確認する。");
   const exception = text.indexOf("締め日を過ぎたら経理に連絡する。");
@@ -228,7 +271,7 @@ test("必要な対応は手順の前に、例外は図の前に読める", () =>
   expect(actions).toBeGreaterThan(text.indexOf("請求書を経理へ提出する。"));
   expect(actions).toBeLessThan(steps);
   expect(exception).toBeGreaterThan(steps);
-  const diagram = text.indexOf("通常の流れの図");
+  const diagram = text.indexOf("<h4>流れ図</h4>");
   expect(diagram).toBeGreaterThan(exception);
   expect(diagram).toBeLessThan(text.indexOf("<figure"));
 });
@@ -257,7 +300,7 @@ test("状態と注意は文字でも示される（色だけに頼らない）",
   expect(text).toContain("提案（現行の機能ではありません）");
   expect(text).toContain("注意");
   expect(text).toContain("未調査");
-  expect(text).toContain("未確認");
+  expect(text).toContain("確認できていない事項");
 });
 
 test("public は自由記述への内部情報の混入を、形式ごとに拒否メッセージ付きで拒否し、1 つ手前は通す", () => {
@@ -321,8 +364,20 @@ test("public: 登録済みのシンボルは識別子の境界で照合し、短
     const m = model({
       evidence: [
         ...evidence,
-        { id: "AG1", kind: "unverified", commit: COMMIT, path: "dist/a.js", symbol: "D" },
-        { id: "AG2", kind: "unverified", commit: COMMIT, path: "dist/a.js", symbol: "P" },
+        {
+          id: "AG1",
+          kind: "unverified",
+          commit: COMMIT,
+          path: "dist/a.js",
+          symbol: "D",
+        },
+        {
+          id: "AG2",
+          kind: "unverified",
+          commit: COMMIT,
+          path: "dist/a.js",
+          symbol: "P",
+        },
       ],
     });
     m.features[0].flow[0].text = text;
@@ -358,26 +413,21 @@ test("flow は Dagre の SVG 図になり、手順リスト・文章説明と同
   expect(figure).toContain("viewBox=");
   // 図の手順は本文の flow と同じ文言・順序
   const first = figure.indexOf("「申請する」を押す。");
-  const second = figure.indexOf("承認者へ通知される。");
   expect(first).toBeGreaterThan(-1);
-  expect(second).toBeGreaterThan(first);
+  expect(figure).not.toContain("承認者へ通知される。"); // 未確認の手順は図に出ない
   // 文章による説明
   expect(figure).toContain("<figcaption");
-  expect(figure).toContain("2 件の手順");
+  expect(figure).toContain("1 件の手順");
   // 提案の flow の図は、提案枠の中だけに出る
   expect(text.slice(0, text.indexOf('id="proposed"'))).not.toContain("提案中の手順です。");
   expect(text.slice(text.indexOf('id="proposed"'))).toContain("<svg");
 });
 
-test("図は拡大して読め、状態を色以外（文字と線種）でも識別できる", () => {
+test("図は拡大して読め、手順を番号で識別できる", () => {
   const { text } = generate(model(), "internal");
   const figure = text.slice(text.indexOf("<figure"), text.indexOf("</figure>"));
   expect(figure).toContain('tabindex="0"'); // キーボードでスクロール・拡大表示できる領域
-  expect(figure).toContain("コードで確認");
-  expect(figure).toContain("未確認");
-  expect(figure).toContain("stroke-dasharray"); // 線種でも区別する
   expect(figure).toContain("1.");
-  expect(figure).toContain("2.");
 });
 
 test("図は外部通信も script も使わず、public でも内部情報を含めない", () => {
@@ -416,17 +466,64 @@ function nestedModel() {
     purpose: "経費を精算する。",
     flow: [
       { text: "申請書を作る。", group: ["申請部門"], evidence: ["E1"] },
-      { text: "上長が確認する。", group: ["申請部門", "上長"], evidence: ["E1"] },
-      { text: "経理が支払う。", group: ["経理部"], evidence: ["E3"] },
+      {
+        text: "上長が確認する。",
+        group: ["申請部門", "上長"],
+        evidence: ["E1"],
+      },
+      { text: "経理が支払う。", group: ["経理部"], evidence: ["E2"] },
     ],
   });
   return m;
 }
 
+test("図の内部 ID は図の出現順の連番で、機能名や識別子に由来しない", () => {
+  const { r, text } = generate(nestedModel(), "internal");
+  expect(r.code).toBe(0);
+  const ids = [...text.matchAll(/<svg [^>]*aria-labelledby="([^"]+)"/g)].map((x) => x[1]);
+  expect(ids).toEqual(["dg1-title", "dg2-title", "dg3-title"]);
+  expect(text).not.toMatch(/id="(?:feature|nested)-\d+-flow-title"/);
+});
+
+test("public: 図の内部 ID と同じ綴りの短い識別子が根拠にあっても、正当な生成は拒否されない", () => {
+  const m = model({
+    evidence: [{ ...evidence[0], symbol: "dg1" }, evidence[1], evidence[2]],
+  });
+  const g = generate(m, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toContain('aria-labelledby="dg1-title"');
+});
+
+test("図の読み上げ名は機能名と図の種類を含み、外形は描いたすべての枠・矢印を含む", () => {
+  for (const m of [model(), nestedModel()]) {
+    const { r, text } = generate(m, "internal");
+    expect(r.code).toBe(0);
+    for (const [svg] of text.matchAll(/<svg [^>]*>[\s\S]*?<\/svg>/g)) {
+      expect(svg).toMatch(/<title id="dg\d+-title">.+の流れ図<\/title>/);
+      const [x, y, w, h] = svg
+        .match(/viewBox="([^"]+)"/)![1]
+        .split(" ")
+        .map(Number);
+      for (const [, px, py] of svg.matchAll(/(?:\s|^|")(-?[\d.]+),(-?[\d.]+)(?=[\s"])/g)) {
+        expect(Number(px)).toBeGreaterThanOrEqual(x);
+        expect(Number(px)).toBeLessThanOrEqual(x + w);
+        expect(Number(py)).toBeGreaterThanOrEqual(y);
+        expect(Number(py)).toBeLessThanOrEqual(y + h);
+      }
+      for (const [, rx, ry, rw, rh] of svg.matchAll(
+        /<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)"/g,
+      )) {
+        expect(Number(rx) + Number(rw)).toBeLessThanOrEqual(x + w);
+        expect(Number(ry) + Number(rh)).toBeLessThanOrEqual(y + h);
+      }
+    }
+  }
+});
+
 test("入れ子の業務区分を持つ flow は ELK.js の SVG 図になり、文章説明も同じモデルに由来する", () => {
   const { r, text } = generate(nestedModel(), "internal");
   expect(r.code).toBe(0);
-  const start = text.indexOf("経費精算の流れの図");
+  const start = text.indexOf("経費精算の流れ図");
   const figure = text.slice(text.lastIndexOf("<figure", start), text.indexOf("</figure>", start));
   expect(figure).toContain("<svg");
   expect(figure).toContain('class="group"');
@@ -444,7 +541,7 @@ test("入れ子の業務区分を持つ flow は ELK.js の SVG 図になり、�
   expect(figure).toContain("<figcaption");
   expect(figure).toContain("3 件の手順");
   expect(figure).toContain("経理部");
-  expect(figure).toContain("stroke-dasharray");
+  expect(figure).not.toContain("stroke-dasharray");
   expect(figure).not.toContain("url(");
   // 区分のない既存の flow は Dagre のまま（group クラスを持たない）
   expect(text.slice(0, start)).not.toContain('class="group"');
@@ -497,15 +594,17 @@ test("根拠区分と提供状況は別の軸で、同じ文書に複数の提�
       purpose: "p",
       flow: [{ text: "手順", evidence: ["E1"] }],
     },
-    { name: "状態未指定の機能", purpose: "p", flow: [{ text: "手順", evidence: ["E3"] }] },
+    {
+      name: "状態未指定の機能",
+      purpose: "p",
+      flow: [{ text: "手順", evidence: ["E3"] }],
+    },
   );
   for (const audience of ["internal", "public"]) {
     const { text } = generate(m, audience);
     const current = text.slice(text.indexOf('id="features"'), text.indexOf('id="proposed"'));
     for (const label of ["利用可能", "開発中", "不明"]) expect(current).toContain(label);
     expect(current).not.toContain("提案");
-    for (const label of ["コードで確認", "承認済み判断", "未確認"])
-      expect(current).toContain(label);
     expect(text).toContain("未調査");
   }
 });
@@ -547,7 +646,13 @@ test("validate は根拠のない code-verified と、根拠区分の合わな�
 const BASE = "fedcba9876543210fedcba9876543210fedcba98";
 const cmpEvidence = [
   ...evidence,
-  { id: "B1", kind: "code-verified", version: "baseline", commit: BASE, path: "src/old.ts" },
+  {
+    id: "B1",
+    kind: "code-verified",
+    version: "baseline",
+    commit: BASE,
+    path: "src/old.ts",
+  },
 ];
 function cmp(changes: unknown[], patch: Record<string, unknown> = {}) {
   return model({
@@ -642,7 +747,12 @@ test("public の比較版にもコミット ID・パスは出ず、混入は拒�
   expect(existsSync(leaky.out)).toBe(false);
   // 境界の 1 つ手前: 比較元の ID の一部（短縮の 6 桁）だけなら、同じ位置でも通る。
   const near = setup(
-    cmp([{ ...change("added", "x", ["E1"]), summary: `比較元 ${BASE.slice(0, 6)} から` }]),
+    cmp([
+      {
+        ...change("added", "x", ["E1"]),
+        summary: `比較元 ${BASE.slice(0, 6)} から`,
+      },
+    ]),
   );
   expect(cli("generate", near.file, "--audience", "public", "--out", near.out).code).toBe(0);
 });
@@ -742,7 +852,12 @@ test("読みやすさ: 本文 1rem 以上・行長の上限・目次固定の下
 });
 
 test("入れ子の図: 区分をまたいで往復する流れは、連続する手順ごとに別の枠になる", () => {
-  const { text } = generateFixture("public");
+  // fixture の 3 手順目は未確認で、間にあると流れ図が出ない。確認済みの根拠に差し替えて、往復する流れだけを見る。
+  const m = structuredClone(FIXTURE);
+  m.features[0].flow[2].evidence = m.features[0].flow[1].evidence;
+  const s = setup(m);
+  expect(cli("generate", s.file, "--audience", "public", "--out", s.out).code).toBe(0);
+  const text = readFileSync(join(s.out, `${FIXTURE_COMMIT}-public`, "index.html"), "utf8");
   // 「備品を借りる」の流れは 社員 → 上長 → 社員。同じ区分でも離れた手順は別の枠。
   const feature = text.slice(text.indexOf('id="feature-1"'), text.indexOf('id="feature-2"'));
   expect(feature.match(/<g class="group">/g)?.length).toBe(3);
@@ -757,7 +872,8 @@ const rejects = (m: unknown, reason: string) => {
 };
 const accepts = (m: unknown) => {
   const r = cli("validate", setup(m).file);
-  expect(r.err).toBe("");
+  // 既定の model() の食い違いは機能名を持たないので、その警告だけは許す。
+  expect(r.err.split("\n").filter((l) => l && !l.includes("conflicts[0].feature"))).toEqual([]);
   expect(r.code).toBe(0);
 };
 
@@ -887,7 +1003,9 @@ test("検査や描画に失敗したら、存在しない親ディレクトリ�
 });
 
 test("public: 固定の項目（audience・根拠区分など）は検査せず、短いシンボルでも生成できる。自由記述の混入は引き続き拒否する", () => {
-  const short = model({ evidence: [{ ...evidence[0], symbol: "i" }, ...evidence.slice(1)] });
+  const short = model({
+    evidence: [{ ...evidence[0], symbol: "i" }, ...evidence.slice(1)],
+  });
   const ok = generate(short, "public");
   expect(ok.r.code).toBe(0);
   expect(ok.text).not.toContain("src/invoice/submit.ts");
@@ -898,6 +1016,18 @@ test("public: 固定の項目（audience・根拠区分など）は検査せず�
   expect(bad.r.err).toContain("出力.current[0].flow[0].text: 登録済みの内部情報を含みます");
   expect(bad.r.err).not.toContain("出力.audience");
   expect(bad.r.err).not.toContain("kinds");
+});
+
+test("public: 固定の列挙値だけを走査から除き、同じ語を自由記述に書けば拒否する", () => {
+  const ev = [{ ...evidence[0], symbol: "added" }, ...evidence.slice(1), cmpEvidence[3]];
+  const c = { ...change("added", "一括申請", ["E1"]), summary: "一括申請を足します。" };
+  const ok = setup(cmp([c], { evidence: ev }));
+  expect(cli("generate", ok.file, "--audience", "public", "--out", ok.out).code).toBe(0);
+  const bad = setup(cmp([{ ...c, summary: "added を足します。" }], { evidence: ev }));
+  const r = cli("generate", bad.file, "--audience", "public", "--out", bad.out);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("出力.changes[0].summary: 登録済みの内部情報を含みます");
+  expect(r.err).not.toContain("出力.changes[0].status");
 });
 
 test("confirmedOn は形式だけでなく実在する日付として検証する", () => {
@@ -916,4 +1046,1198 @@ test("confirmedOn は形式だけでなく実在する日付として検証す�
   // 境界の 1 つ手前: 月末の最終日と、うるう年のうるう日は通る。
   for (const ok of ["2026-02-28", "2026-04-30", "2024-02-29"])
     expect(validate(ok).code, ok).toBe(0);
+});
+
+// ---- 根拠の表示（ADR 0010） ----
+const KIND_WORDS = ["コードで確認", "承認済み判断", "推測", "未確認"];
+const closing = (text: string) =>
+  text.slice(text.indexOf('id="unconfirmed"'), text.indexOf('id="glossary"'));
+const bodyOf = (text: string) => text.replace(closing(text), "");
+
+test("public: 根拠区分の語・根拠の節・SVG の根拠ラベルと破線が出ない", () => {
+  const { r, text } = generate(model(), "public");
+  expect(r.code).toBe(0);
+  for (const w of KIND_WORDS) expect(text).not.toContain(w);
+  expect(text).not.toContain("根拠");
+  expect(text).not.toContain("<details");
+  expect(text).not.toContain("stroke-dasharray");
+  expect(text).not.toContain('class="badge">コード');
+});
+
+test("internal: 根拠は折りたたみで残り、図には根拠ラベルも破線もない", () => {
+  const { text } = generate(model(), "internal");
+  expect(text).toContain("<details><summary>根拠を表示</summary>");
+  expect(text).toContain("コードで確認");
+  const figure = text.slice(text.indexOf("<figure"), text.indexOf("</figure>"));
+  expect(figure).not.toContain("コードで確認");
+  expect(figure).not.toContain("stroke-dasharray");
+});
+
+test("推測と未確認の主張は本文と図に出ず、巻末に平文で出る（internal・public とも）", () => {
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(model(), audience);
+    const rest = closing(text);
+    expect(bodyOf(text)).not.toContain("承認者へ通知される。");
+    expect(rest).toContain("承認者へ通知される。");
+    expect(rest).not.toContain("badge");
+    expect(rest).not.toContain("<details");
+  }
+});
+
+test("区分が混在する主張は、確認した根拠が 1 件でもあれば本文に残る", () => {
+  const m = model({
+    evidence: [...evidence, { id: "E4", kind: "inferred" }],
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "請求書を提出する。",
+        flow: [
+          { text: "混在の手順。", evidence: ["E3", "E1"] },
+          { text: "推測だけの手順。", evidence: ["E4"] },
+        ],
+      },
+    ],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(m, audience);
+    expect(bodyOf(text)).toContain("混在の手順。");
+    expect(closing(text)).not.toContain("混在の手順。");
+    expect(bodyOf(text)).not.toContain("推測だけの手順。");
+    expect(closing(text)).toContain("推測だけの手順。");
+  }
+});
+
+test("承認済み判断だけの主張は確認した事実として本文に残る", () => {
+  const { text } = generate(model(), "public");
+  expect(bodyOf(text)).toContain("締め日前に限る。");
+  expect(closing(text)).not.toContain("締め日前に限る。");
+});
+
+test("全手順が外れた機能は、目的と注記を残し、図を出さない", () => {
+  const m = model({
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "請求書を提出する。",
+        flow: [{ text: "未確認の手順。", evidence: ["E3"] }],
+      },
+    ],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(m, audience);
+    expect(r.code).toBe(0);
+    const feature = text.slice(text.indexOf('id="feature-1"'), text.indexOf('id="conflicts"'));
+    expect(feature).toContain("請求書を提出する。");
+    expect(feature).toContain("確認できた手順はありません");
+    expect(feature).not.toContain("<figure");
+    expect(feature).not.toContain("未確認の手順。");
+    expect(closing(text)).toContain("未確認の手順。");
+  }
+});
+
+test("比較版: 確認できない変更点は本文から外れて巻末へ移り、public に根拠の語が出ない", () => {
+  const m = cmp(
+    [
+      change("added", "一括申請", ["E1"]),
+      {
+        ...change("changed", "請求書の申請", ["E3", "B2"]),
+        summary: "確認できない変更です。",
+      },
+      {
+        ...change("changed", "下書き保存", ["E1", "B1"]),
+        summary: "混在の変更です。",
+      },
+    ],
+    {
+      evidence: [...cmpEvidence, { id: "B2", kind: "unverified", version: "baseline" }],
+    },
+  );
+  const s = setup(m);
+  expect(cli("generate", s.file, "--audience", "public", "--out", s.out).code).toBe(0);
+  const text = readFileSync(join(s.out, `${COMMIT}-vs-${BASE}-public`, "index.html"), "utf8");
+  for (const w of KIND_WORDS) expect(text).not.toContain(w);
+  expect(bodyOf(text)).toContain("一括申請がadded");
+  expect(bodyOf(text)).toContain("混在の変更です。");
+  expect(bodyOf(text)).not.toContain("確認できない変更です。");
+  expect(closing(text)).toContain("確認できない変更です。");
+});
+
+// ---- 文書規則 ----
+const ok60 = "あ".repeat(60) + "。";
+const ng61 = "あ".repeat(61) + "。";
+const withSummary = (summary: string, rules = true) => model({ summary, ...(rules ? STRICT : {}) });
+
+test("文書規則: 版ありは 60 字を通し 61 字をエラーにする", () => {
+  const s60 = setup(withSummary(ok60));
+  expect(cli("validate", s60.file).code).toBe(0);
+  const s61 = setup(withSummary(ng61));
+  const r = cli("validate", s61.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("model.summary");
+  expect(r.err).toContain("61");
+});
+
+test("文書規則: 全角 1・半角英数 0.5 で数える", () => {
+  const half = "a".repeat(120) + "。"; // 60 字
+  expect(cli("validate", setup(withSummary(half)).file).code).toBe(0);
+  expect(cli("validate", setup(withSummary("a".repeat(122) + "。")).file).code).toBe(1);
+});
+
+test("文書規則: 版なしは同じ違反でも生成でき、警告が出る", () => {
+  const g = generate(withSummary(ng61, false), "internal");
+  expect(g.r.code).toBe(0);
+  expect(g.r.err).toContain("警告");
+  expect(g.r.err).toContain("model.summary");
+  expect(cli("validate", setup(withSummary(ng61, false)).file).err).toContain("警告");
+});
+
+test("文書規則: 版の値は 1 のみ", () => {
+  expect(cli("validate", setup(model({ writingRules: "2" })).file).code).toBe(1);
+});
+
+test("文書規則: 曖昧語は執筆した文章だけで検出する", () => {
+  const bad = cli("validate", setup(withSummary("適宜、設定を確認する。")).file);
+  expect(bad.code).toBe(1);
+  expect(bad.err).toContain("適宜");
+  for (const v of ["基本的に使う。", "遅れる場合がある。", "請求書などを送る。"])
+    expect(cli("validate", setup(withSummary(v)).file).code).toBe(1);
+  // 括弧・引用符・操作名・用語は除外。括弧内の句点で文は分かれない。
+  const good = model({
+    ...STRICT,
+    summary: "画面に「適宜。など」と出る。`など` は識別子です。",
+    glossary: [{ term: "基本的に", meaning: "用語の定義です。" }],
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "「申請など」を押す。",
+        operations: ["申請など"],
+        flow: [{ text: "申請などを押す。基本的にを確認する。", evidence: ["E1"] }],
+      },
+    ],
+  });
+  expect(cli("validate", setup(good).file).err).toBe("");
+});
+
+test("文書規則: 表記ゆれを検出する", () => {
+  const m = (text: string) =>
+    model({
+      ...STRICT,
+      glossary: [{ term: "ユーザー", meaning: "利用者です。" }],
+      features: [
+        {
+          name: "請求書の申請",
+          purpose: "目的です。",
+          flow: [{ text, evidence: ["E1"] }],
+        },
+      ],
+    });
+  const r = cli("validate", setup(m("ユーザが押す。")).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("ユーザー");
+  expect(cli("validate", setup(m("ユーザーが押す。")).file).code).toBe(0);
+});
+
+test("文書規則: 空白を含む用語の直後の空白を表記ゆれと見なさない", () => {
+  const m = model({
+    ...STRICT,
+    glossary: [{ term: "release PR", meaning: "次の版の PR です。" }],
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "目的です。",
+        flow: [{ text: "release PR を作る。release PR は自動で作る。", evidence: ["E1"] }],
+      },
+    ],
+  });
+  expect(cli("validate", setup(m).file).err).toBe("");
+});
+
+const proseModel = (text: string, term = "ファイル", extra: Record<string, unknown> = {}) =>
+  model({
+    ...STRICT,
+    glossary: [{ term, meaning: "用語です。" }],
+    features: [{ name: "請求書の申請", purpose: "目的です。", flow: [{ text, evidence: ["E1"] }] }],
+    ...extra,
+  });
+const proseErr = (...a: Parameters<typeof proseModel>) =>
+  cli("validate", setup(proseModel(...a)).file);
+
+test("文書規則: 用語の直後の区切り記号（・ -）を表記ゆれと見なさない", () => {
+  for (const t of [
+    "ファイル・サーバーを選ぶ。",
+    "ファイル-サーバーを選ぶ。",
+    "ファイル_サーバーを選ぶ。",
+  ])
+    expect(proseErr(t).err, t).toBe("");
+  // 対比: 用語の途中の揺れは検出する。
+  expect(proseErr("フ・ァイルを選ぶ。").err).toContain("表記ゆれ");
+});
+
+test("文書規則: 長さの検査は操作名と用語集の語を取り除いてから数える", () => {
+  const term = "あ".repeat(30);
+  expect(proseErr(`${term}${"い".repeat(60)}。`, term).code).toBe(0);
+  expect(proseErr(`${term}${"い".repeat(61)}。`, term).code).toBe(1);
+});
+
+test("文書規則: 入れ子の括弧は対応を取って丸ごと除外する", () => {
+  expect(proseErr("設定（外（内。）の続き。など）を見る。").err).toBe("");
+  // 対比: 括弧の外の曖昧語は検出する。
+  expect(proseErr("設定（外（内）の続き）など").code).toBe(1);
+});
+
+test("文書規則: 表記ゆれは英単語の途中に一致させず、大文字小文字の違いは検出する", () => {
+  expect(proseErr("paid と identity を確認する。", "ID").err).toBe("");
+  const r = proseErr("id を確認する。", "ID");
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("表記ゆれ「id」は「ID」");
+});
+
+test("文書規則: scope の investigated / notInvestigated も検査する", () => {
+  const long = "あ".repeat(61);
+  for (const key of ["investigated", "notInvestigated"]) {
+    const m = model({
+      ...STRICT,
+      scope: { investigated: ["請求書"], notInvestigated: ["取消"], [key]: [long] },
+    });
+    const r = cli("validate", setup(m).file);
+    expect(r.code, key).toBe(1);
+    expect(r.err, key).toContain(`model.scope.${key}[0]`);
+  }
+});
+
+test("図の折返しは英数字の語を途中で割らない", () => {
+  const m = model({
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "目的です。",
+        flow: [{ text: `${"あ".repeat(16)}Conventional Commits を使う。`, evidence: ["E1"] }],
+      },
+    ],
+  });
+  const { text } = generate(m, "public");
+  expect(text).toMatch(/<text[^>]*>Conventional/);
+  expect(text).not.toMatch(/<text[^>]*>[^<]*Conv<\/text>/);
+});
+
+// ---- 食い違いの冒頭通知と断定的な対応の抑止（#233） ----
+const featureNames = (m: ReturnType<typeof model>) => m.features.map((f) => f.name);
+const withConflictOn = (feature: string) =>
+  model({ conflicts: [{ ...model().conflicts[0], feature }] });
+
+test("食い違いが 1 件以上あるとき、冒頭に件数と巻末への誘導が出る（0 件では出ない）", () => {
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(model(), audience);
+    const head = text.slice(text.indexOf("<header>"), text.indexOf('id="scope"'));
+    expect(head).toContain("食い違いが 1 件あります");
+    expect(head).toContain('href="#conflicts"');
+    const none = generate(model({ conflicts: [] }), audience).text;
+    expect(none).not.toContain("食い違いが");
+  }
+});
+
+test("食い違いのある機能では必要な対応を出さず、ない機能は影響を受けない", () => {
+  const m = model();
+  const other = {
+    ...m.features[0],
+    name: "請求書の取消",
+    actions: [{ text: "取消理由を入力する。", evidence: ["E1"] }],
+  };
+  const conflicted = withConflictOn("請求書の申請");
+  const input = { ...conflicted, features: [m.features[0], other] };
+  expect(featureNames(m)).toContain("請求書の申請");
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code).toBe(0);
+    expect(text).not.toContain("金額を確認する。");
+    expect(text).toContain("取消理由を入力する。");
+    expect(text).toContain("必要な対応は確定していません");
+  }
+});
+
+test("食い違いのある機能の変更点でも、必要な対応を出さない", () => {
+  const input = cmp([change("changed", "請求書の申請", ["B1", "E1"])], {
+    conflicts: withConflictOn("請求書の申請").conflicts,
+  });
+  const { r, text } = generate(input, "public");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("請求書の申請の確認が必要です。");
+});
+
+test("validate は存在しない機能を指す食い違いを拒否する", () => {
+  const r = cli("validate", setup(withConflictOn("存在しない機能")).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("存在しない機能");
+});
+
+test("調査範囲は、調べた範囲と調べていない範囲を同じ節にまとめる", () => {
+  for (const audience of ["internal", "public"]) {
+    const { text } = generate(model(), audience);
+    const block = text.slice(text.indexOf('id="scope"'), text.indexOf('id="features"'));
+    expect(block).toContain("請求書の申請");
+    expect(block).toContain("請求書の取消");
+  }
+});
+
+// ---- ストーリー図（#237） ----
+const story = (patch: Record<string, unknown> = {}) => ({
+  who: "経理担当者",
+  purpose: "月末までに請求書を提出するため",
+  features: ["請求書の申請"],
+  evidence: ["E1"],
+  ...patch,
+});
+
+test("ストーリー図: 機能一覧の前に、図と同じ内容の一覧つきで出る", () => {
+  const { r, text } = generate(model({ stories: [story()] }), "internal");
+  expect(r.code).toBe(0);
+  const at = text.indexOf('id="stories"');
+  expect(at).toBeGreaterThan(-1);
+  expect(at).toBeLessThan(text.indexOf('id="features"'));
+  const sec = text.slice(at, text.indexOf('id="features"'));
+  expect(sec).toContain("<svg");
+  expect(sec).toContain("ストーリー図");
+  expect(sec).toContain("<ul>");
+  for (const w of ["経理担当者", "請求書の申請"])
+    expect(sec.split(w).length - 1).toBeGreaterThanOrEqual(2); // 図と一覧の両方
+});
+
+test("ストーリー図: stories のないモデルには図も節も出ず、同じ入力から同じ HTML が出る", () => {
+  expect(generate(model(), "internal").text).not.toContain("ストーリー図");
+  expect(generate(model(), "internal").text).not.toContain('id="stories"');
+  const a = generate(model({ stories: [story()] }), "public");
+  const b = generate(model({ stories: [story()] }), "public");
+  expect(a.r.code).toBe(0);
+  expect(b.r.code).toBe(0);
+  expect(a.text).toContain("ストーリー図");
+  expect(b.text).toContain("ストーリー図");
+  expect(a.text).toBe(b.text);
+});
+
+test("ストーリー図: 機能名の重複を validate が拒否する", () => {
+  const f = model().features[0];
+  const s = setup(model({ features: [f, { ...f }] }));
+  const r = cli("validate", s.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("重複");
+});
+
+test("ストーリー図: 存在しない機能・提案中の機能への参照を拒否する", () => {
+  for (const name of ["存在しない機能", "自動仕訳"]) {
+    const s = setup(model({ stories: [story({ features: [name] })] }));
+    const r = cli("validate", s.file);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("model.stories[0].features[0]");
+  }
+});
+
+test("ストーリー図: 規模超過を拒否し、成果物を残さない", () => {
+  const many = Array.from({ length: 21 }, (_, i) => story({ who: `利用者${i}` }));
+  const g = generate(model({ stories: many }), "internal");
+  expect(g.r.code).toBe(1);
+  expect(g.r.err).toContain("model.stories");
+  expect(existsSync(g.out)).toBe(false);
+});
+
+test("ストーリー図: 根拠は 1 件以上で対象版のものだけ。確認済みでない話は図に出ない", () => {
+  const none = setup(model({ stories: [story({ evidence: [] })] }));
+  expect(cli("validate", none.file).code).toBe(1);
+  const { text } = generate(model({ stories: [story({ evidence: ["E3"] })] }), "public");
+  expect(text).not.toContain("ストーリー図");
+  expect(closing(text)).toContain("経理担当者");
+});
+
+test("ストーリー図: public は自由記述の内部情報を拒否し、成果物を残さない", () => {
+  const g = generate(
+    model({ stories: [story({ purpose: "src/invoice/submit.ts を直すため" })] }),
+    "public",
+  );
+  expect(g.r.code).toBe(1);
+  expect(g.r.err).toContain("stories");
+  expect(existsSync(g.out)).toBe(false);
+});
+
+// ---- 状態遷移図（states） ----
+const statesOf = (patch: Record<string, unknown> = {}) => ({
+  initial: "下書き",
+  names: ["下書き", "申請中", "承認済み"],
+  transitions: [
+    { from: "下書き", to: "申請中", operation: "申請する", evidence: ["E1"] },
+    { from: "申請中", to: "下書き", operation: "差し戻す", evidence: ["E1"] },
+    { from: "申請中", to: "下書き", operation: "取り下げる", evidence: ["E2"] },
+    { from: "申請中", to: "申請中", operation: "再通知する", evidence: ["E1"] },
+    { from: "申請中", to: "承認済み", operation: "承認する", evidence: ["E1"] },
+  ],
+  ...patch,
+});
+const withStates = (states: unknown) => {
+  const m = model();
+  (m.features[0] as Record<string, unknown>).states = states;
+  return m;
+};
+const stateFigure = (text: string) => {
+  const i = text.indexOf("状態遷移図");
+  return i < 0 ? "" : text.slice(i, text.indexOf("</figure>", i));
+};
+
+test("states: 操作のラベル付きの状態遷移図と遷移表が出て、同じ状態間の複数遷移と自己ループも欠けない", () => {
+  const { r, text } = generate(withStates(statesOf()), "internal");
+  expect(r.code).toBe(0);
+  const fig = stateFigure(text);
+  for (const op of ["申請する", "差し戻す", "取り下げる", "再通知する", "承認する"])
+    expect((fig.match(new RegExp(op, "g")) ?? []).length).toBeGreaterThanOrEqual(2); // 図と表
+  expect(fig.match(/<polyline class="edge"/g)?.length).toBe(5);
+  expect(fig).toContain("<table");
+  expect(fig).toContain('class="initial"');
+});
+
+test("states: 初期状態は色だけに頼らず、枠の形でも区別される", () => {
+  const { text } = generate(withStates(statesOf()), "internal");
+  expect(stateFigure(text).match(/class="initial"/g)?.length).toBe(1);
+});
+
+test("states のない機能には状態遷移図が出ない", () => {
+  const { text } = generate(model(), "internal");
+  expect(text).not.toContain("状態遷移図");
+});
+
+test("states: 同じ入力から同じ HTML が出る", () => {
+  const a = generate(withStates(statesOf()), "internal").text;
+  const b = generate(withStates(statesOf()), "internal").text;
+  expect(a).toBe(b);
+});
+
+test("states: public は根拠を出さず、internal は根拠を折りたたみで残す", () => {
+  const pub = generate(withStates(statesOf()), "public").text;
+  expect(pub).not.toContain("submit.ts");
+  expect(stateFigure(pub)).toContain("申請する");
+  const int = generate(withStates(statesOf()), "internal").text;
+  expect(stateFigure(int)).toContain("根拠を表示");
+});
+
+test("states: 推測と未確認の遷移は図と表に出ず、巻末へ回る", () => {
+  const s = statesOf({
+    transitions: [
+      { from: "下書き", to: "申請中", operation: "申請する", evidence: ["E1"] },
+      {
+        from: "申請中",
+        to: "承認済み",
+        operation: "自動承認する",
+        evidence: ["E3"],
+      },
+    ],
+  });
+  const { text } = generate(withStates(s), "public");
+  expect(stateFigure(text)).not.toContain("自動承認する");
+  expect(text).toContain("自動承認する");
+});
+
+test("states: public で遷移の自由記述や状態名に内部情報があれば拒否し、成果物を残さない", () => {
+  for (const s of [
+    statesOf({
+      transitions: [
+        {
+          from: "下書き",
+          to: "申請中",
+          operation: "src/invoice/submit.ts",
+          evidence: ["E1"],
+        },
+      ],
+    }),
+    statesOf({
+      initial: `x ${COMMIT}`,
+      names: ["申請中", `x ${COMMIT}`],
+      transitions: [{ from: `x ${COMMIT}`, to: "申請中", operation: "申請する", evidence: ["E1"] }],
+    }),
+  ]) {
+    const { r, html } = generate(withStates(s), "public");
+    expect(r.code).toBe(1);
+    expect(r.err).not.toContain("未定義の状態");
+    expect(existsSync(html)).toBe(false);
+  }
+});
+
+test("states: validate は不正な構造を拒否する", () => {
+  const bad: [string, unknown][] = [
+    ["重複", statesOf({ names: ["下書き", "下書き", "申請中", "承認済み"] })],
+    [
+      "未定義",
+      statesOf({
+        transitions: [
+          {
+            from: "下書き",
+            to: "存在しない",
+            operation: "申請する",
+            evidence: ["E1"],
+          },
+        ],
+      }),
+    ],
+    ["初期状態", statesOf({ initial: "存在しない" })],
+    ["initial", (({ initial: _i, ...rest }) => rest)(statesOf())],
+    ["遷移", statesOf({ transitions: [] })],
+    [
+      "規模",
+      statesOf({
+        names: Array.from({ length: 31 }, (_, i) => `状態${i}`),
+        initial: "状態0",
+      }),
+    ],
+    [
+      "規模",
+      statesOf({
+        transitions: Array.from({ length: 61 }, () => ({
+          from: "下書き",
+          to: "申請中",
+          operation: "申請する",
+          evidence: ["E1"],
+        })),
+      }),
+    ],
+  ];
+  for (const [reason, s] of bad) {
+    const r = cli("validate", setup(withStates(s)).file);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(reason);
+    const g = generate(withStates(s), "internal");
+    expect(g.r.code).toBe(1);
+    expect(existsSync(g.out)).toBe(false);
+  }
+});
+
+test("states: 比較元の根拠は対象版の遷移に使えない", () => {
+  const input = cmp([change("added", "請求書の申請", ["E1"])]);
+  (input.features[0] as Record<string, unknown>).states = statesOf({
+    transitions: [{ from: "下書き", to: "申請中", operation: "申請する", evidence: ["B1"] }],
+  });
+  const r = cli("validate", setup(input).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("比較元");
+});
+
+// ---- 判断図（#235） ----
+const dnode = (id: string, text: string, ev: string, options: [string, string][]) => ({
+  id,
+  question: { text, evidence: [ev] },
+  options: options.map(([label, next]) => ({ label, next })),
+});
+const dresult = (id: string, text: string, ev = "E1") => ({
+  id,
+  result: { text, evidence: [ev] },
+});
+const decisionTree = () => ({
+  start: "q1",
+  nodes: [
+    dnode("q1", "締め日前ですか。", "E1", [
+      ["はい", "r1"],
+      ["いいえ", "q2"],
+    ]),
+    dresult("r1", "そのまま申請する。"),
+    dnode("q2", "上長の承認はありますか。", "E2", [
+      ["あります", "r2"],
+      ["ありません", "r3"],
+    ]),
+    dresult("r2", "翌月分として申請する。"),
+    dresult("r3", "上長へ承認を依頼する。", "E2"),
+  ],
+});
+const withDecision = (d: unknown, patch: Record<string, unknown> = {}) => {
+  // 既定は食い違いなし（feature のない食い違いはガイド全体の対応を保留にするため）。
+  const m = model({ conflicts: [], ...patch });
+  return { ...m, features: [{ ...m.features[0], decision: d }, m.features[1]] };
+};
+const rejectsDecision = (d: unknown, message: string) => {
+  const s = setup(withDecision(d));
+  const v = cli("validate", s.file);
+  expect(v.code).toBe(1);
+  expect(v.err).toContain(message);
+  const g = cli("generate", s.file, "--audience", "internal", "--out", s.out);
+  expect(g.code).toBe(1);
+  expect(existsSync(s.out)).toBe(false);
+};
+
+test("判断図は、図と入れ子の一覧で出る（同じ入力から同じ HTML）", () => {
+  for (const audience of ["internal", "public"]) {
+    const g = generate(withDecision(decisionTree()), audience);
+    expect(g.r.code).toBe(0);
+    expect(g.text).toContain("請求書の申請の判断図");
+    expect(g.text).toContain("質問: 締め日前ですか。");
+    expect(g.text).toContain("対応: 上長へ承認を依頼する。");
+    expect(g.text).toContain(">いいえ<");
+    expect(g.text).toContain("「いいえ」の場合");
+    expect(generate(withDecision(decisionTree()), audience).text).toBe(g.text);
+  }
+});
+
+test("判断図のない機能と、decision のない既存のモデルには図が出ない", () => {
+  const g = generate(model(), "internal");
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("判断図");
+});
+
+test("validate は不正な判断図を拒否し、成果物を残さない", () => {
+  const t = () => decisionTree();
+  expect(cli("validate", setup(withDecision(t())).file).code).toBe(0);
+  const cyc = t();
+  cyc.nodes[3] = dnode("r2", "戻る。", "E1", [["戻る", "q1"]]) as never;
+  rejectsDecision(cyc, "循環");
+  const orphan = t();
+  orphan.nodes.push(dresult("r9", "どこからも来ない。"));
+  rejectsDecision(orphan, "到達できません");
+  const dangling = t();
+  dangling.nodes[1] = dnode("r1", "次へ。", "E1", [["進む", "zz"]]) as never;
+  rejectsDecision(dangling, "存在しないノード");
+  const open = t();
+  open.nodes[1] = dnode("r1", "行き止まり。", "E1", []) as never;
+  rejectsDecision(open, "選択肢がありません");
+  const dup = t();
+  dup.nodes[2] = dresult("r1", "重複。") as never;
+  rejectsDecision(dup, "重複");
+  const shared = t();
+  shared.nodes[2] = dnode("q2", "共有。", "E1", [["a", "r1"]]) as never;
+  rejectsDecision(shared, "複数の選択肢");
+  const noStart = { ...t(), start: "none" };
+  rejectsDecision(noStart, "始点");
+  const both = t();
+  (both.nodes[1] as Record<string, unknown>).question = {
+    text: "両方。",
+    evidence: ["E1"],
+  };
+  rejectsDecision(both, "どちらか一方");
+});
+
+test("validate は判断図の規模の超過を拒否する（上限ちょうどは通る）", () => {
+  const chain = (n: number) => ({
+    start: "q0",
+    nodes: [
+      ...Array.from({ length: n }, (_, i) =>
+        dnode(`q${i}`, "続けますか。", "E1", [
+          ["はい", i + 1 < n ? `q${i + 1}` : "end"],
+          ["いいえ", `x${i}`],
+        ]),
+      ),
+      ...Array.from({ length: n }, (_, i) => dresult(`x${i}`, "終える。")),
+      dresult("end", "完了する。"),
+    ],
+  });
+  expect(cli("validate", setup(withDecision(chain(6))).file).code).toBe(0);
+  rejectsDecision(chain(7), "深さ");
+  const wide = {
+    start: "q0",
+    nodes: [
+      dnode(
+        "q0",
+        "選びますか。",
+        "E1",
+        Array.from({ length: 6 }, (_, i): [string, string] => [`選択${i}`, `x${i}`]),
+      ),
+      ...Array.from({ length: 6 }, (_, i) => dresult(`x${i}`, "終える。")),
+    ],
+  };
+  rejectsDecision(wide, "選択肢");
+  const big = {
+    start: "q0",
+    nodes: [
+      dnode(
+        "q0",
+        "選びますか。",
+        "E1",
+        Array.from({ length: 5 }, (_, i): [string, string] => [`選択${i}`, `x${i}`]),
+      ),
+      ...Array.from({ length: 21 }, (_, i) => dresult(`x${i}`, "終える。")),
+    ],
+  };
+  rejectsDecision(big, "ノード");
+});
+
+test("判断図の主張は対象版の根拠を引く", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "比較元。", "B1") as never;
+  const s = setup(
+    withDecision(d, {
+      baseline: { commit: "f".repeat(40), confirmedOn: "2026-10-01" },
+      evidence: [
+        ...evidence,
+        {
+          id: "B1",
+          kind: "code-verified",
+          version: "baseline",
+          commit: "f".repeat(40),
+          path: "a",
+        },
+      ],
+      changes: [
+        {
+          feature: "請求書の申請",
+          status: "unchanged",
+          who: "経理担当者",
+          summary: "変更なし。",
+          action: "不要です。",
+          evidence: ["E1"],
+        },
+      ],
+    }),
+  );
+  const r = cli("validate", s.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("比較元のものです");
+});
+
+test("食い違いのある機能の判断図は、結果で断定的な対応を示さない", () => {
+  const input = withDecision(decisionTree(), {
+    conflicts: [{ ...model().conflicts[0], feature: "請求書の申請" }],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code).toBe(0);
+    expect(text).toContain("質問: 締め日前ですか。");
+    expect(text).not.toContain("上長へ承認を依頼する。");
+    expect(text).toContain("対応: 必要な対応は確定していません");
+  }
+});
+
+test("確認できていない主張を含む判断図は、図に出ず巻末へ回る", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "推測の対応です。", "E3") as never;
+  const { r, text } = generate(withDecision(d), "internal");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("判断図");
+  const tail = text.slice(text.indexOf('id="unconfirmed"'));
+  expect(tail).toContain("推測の対応です。");
+});
+
+test("public: 判断図の自由記述の内部情報を拒否し、短い識別子とは衝突しない", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "src/invoice/submit.ts を開く。") as never;
+  const bad = generate(withDecision(d), "public");
+  expect(bad.r.code).toBe(1);
+  expect(bad.r.err).toContain("出力.");
+  expect(existsSync(bad.out)).toBe(false);
+  const lbl = decisionTree();
+  lbl.nodes[0] = dnode("q1", "締め日前ですか。", "E1", [
+    ["はい", "r1"],
+    ["issue 56 の場合", "q2"],
+  ]) as never;
+  expect(generate(withDecision(lbl), "public").r.code).toBe(1);
+  const collide = generate(
+    withDecision(decisionTree(), {
+      evidence: [{ ...evidence[0], symbol: "q1" }, ...evidence.slice(1)],
+    }),
+    "public",
+  );
+  expect(collide.r.code).toBe(0);
+});
+
+test("判断図の文章にも文書規則が効く（版の指定でエラー）", () => {
+  const d = decisionTree();
+  d.nodes[1] = dresult("r1", "適宜申請する。") as never;
+  const strict = setup(withDecision(d, STRICT));
+  const r = cli("validate", strict.file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("曖昧語");
+  const loose = cli("validate", setup(withDecision(d)).file);
+  expect(loose.code).toBe(0);
+  expect(loose.err).toContain("警告");
+});
+
+// ---- レビュー指摘への対応 ----
+const flowModel = (steps: [string, string][]) =>
+  model({
+    features: [
+      {
+        name: "請求書の申請",
+        purpose: "請求書を提出する。",
+        flow: steps.map(([text, ev]) => ({ text, evidence: [ev] })),
+      },
+    ],
+  });
+const featureOf = (text: string) =>
+  text.slice(text.indexOf('id="feature-1"'), text.indexOf('id="unconfirmed"'));
+
+test("未確認の手順が確認済みの手順の間にあるとき、欠落の印を出し、流れ図は出さない", () => {
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(
+      flowModel([
+        ["入力する。", "E1"],
+        ["保存する。", "E3"],
+        ["結果を開く。", "E1"],
+      ]),
+      audience,
+    );
+    expect(r.code).toBe(0);
+    const f = featureOf(text);
+    expect(f).toMatch(/入力する。.*確認できていない手順.*結果を開く。/s);
+    expect(f).not.toContain("<svg");
+    expect(f).toContain("流れ図");
+    expect(f).toContain("流れ図は出しません");
+    expect(f).not.toContain("保存する。");
+    expect(closing(text)).toContain("保存する。");
+  }
+});
+
+test("未確認の手順が先頭・末尾だけにあるとき、印だけ足して流れ図は出す", () => {
+  for (const steps of [
+    [
+      ["保存する。", "E3"],
+      ["結果を開く。", "E1"],
+    ],
+    [
+      ["入力する。", "E1"],
+      ["保存する。", "E3"],
+    ],
+  ] as [string, string][][]) {
+    const { text } = generate(flowModel(steps), "internal");
+    const f = featureOf(text);
+    expect(f).toContain("確認できていない手順");
+    expect(f).toContain("<svg");
+    expect(f).not.toContain("流れ図は出しません");
+  }
+  const full = featureOf(generate(flowModel([["入力する。", "E1"]]), "internal").text);
+  expect(full).not.toContain("確認できていない手順");
+});
+
+const genCmp = (m: unknown, audience: string) => {
+  const s = setup(m);
+  const r = cli("generate", s.file, "--audience", audience, "--out", s.out);
+  const html = join(s.out, `${COMMIT}-vs-${BASE}-${audience}`, "index.html");
+  return { r, text: existsSync(html) ? readFileSync(html, "utf8") : "" };
+};
+
+test("conflicts.feature は changes にだけある機能も指せ、保留になる。どちらにもなければ拒否する", () => {
+  const input = cmp([change("added", "一括申請", ["E1"])], {
+    conflicts: [{ ...model().conflicts[0], feature: "一括申請" }],
+  });
+  expect(cli("validate", setup(input).file).code).toBe(0);
+  const { r, text } = genCmp(input, "public");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("一括申請の確認が必要です。");
+  expect(
+    cli(
+      "validate",
+      setup({ ...input, conflicts: [{ ...model().conflicts[0], feature: "どこにもない" }] }).file,
+    ).code,
+  ).toBe(1);
+});
+
+test("巻末へ回した変更点は action を、ストーリーは対象機能を残し、保留は断定しない", () => {
+  const m = cmp(
+    [
+      { ...change("changed", "請求書の申請", ["E3", "B1"]), action: "金額を再入力する。" },
+      { ...change("added", "一括申請", ["E3"]), action: "一括で出す。" },
+    ],
+    {
+      conflicts: [{ ...model().conflicts[0], feature: "一括申請" }],
+      stories: [story({ evidence: ["E3"] })],
+    },
+  );
+  for (const audience of ["internal", "public"]) {
+    const g = genCmp(m, audience);
+    expect(g.r.code).toBe(0);
+    const rest = closing(g.text);
+    expect(rest).toContain("金額を再入力する。");
+    expect(rest).not.toContain("一括で出す。");
+    expect(rest).toContain("必要な対応は確定していません");
+    expect(rest).toContain("月末までに請求書を提出するため");
+    expect(rest).toContain("請求書の申請");
+  }
+});
+
+test("changed は対象版と比較元の両方に確認済みの根拠があるときだけ本文に残る", () => {
+  const m = cmp([
+    { ...change("changed", "請求書の申請", ["E3", "B1"]), summary: "片側だけの変更です。" },
+  ]);
+  const { text } = genCmp(m, "public");
+  expect(bodyOf(text)).not.toContain("片側だけの変更です。");
+  expect(closing(text)).toContain("片側だけの変更です。");
+});
+
+test("ストーリー図: internal の一覧は根拠を折りたたみで出し、public は出さない", () => {
+  const m = model({
+    evidence: [
+      ...evidence,
+      { id: "E9", kind: "code-verified", commit: COMMIT, path: "src/story-only.ts" },
+    ],
+    stories: [story({ evidence: ["E9"] })],
+  });
+  const int = generate(m, "internal").text;
+  const sec = int.slice(int.indexOf('id="stories"'), int.indexOf('id="features"'));
+  expect(sec).toContain("src/story-only.ts");
+  expect(sec).toContain("根拠を表示");
+  const pub = generate(m, "public").text;
+  expect(pub).not.toContain("story-only");
+  expect(pub).not.toContain("根拠を表示");
+});
+
+const featureList = (n: number, prefix = "機能") =>
+  Array.from({ length: n }, (_, i) => ({
+    name: `${prefix}${i}`,
+    purpose: "目的です。",
+    flow: [{ text: "押す。", evidence: ["E1"] }],
+  }));
+test("ストーリー図: 利用者と機能を別々に数える（合計 30 は通り、同名でも 31 は拒否する）", () => {
+  const n = (k: number) => featureList(k).map((f) => f.name);
+  const users = Array.from({ length: 15 }, (_, i) => `利用者${i}`);
+  const each = (who: string[], feats: string[]) =>
+    who.map((w, i) => story({ who: w, features: i === 0 ? feats.slice(0, 1) : [feats[i]] }));
+  const ok = model({ features: featureList(15), stories: each(users, n(15)) });
+  expect(cli("validate", setup(ok).file).code).toBe(0);
+  // 利用者 15 + 機能 16 = 31。利用者名「機能0」が機能名と一致しても別ノードとして数える。
+  const named = ["機能0", ...users.slice(1)];
+  const bad = each(named, n(16));
+  bad[0] = story({ who: "機能0", features: [n(16)[0], n(16)[15]] });
+  const r = cli("validate", setup(model({ features: featureList(16), stories: bad })).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("31");
+});
+
+test("構造エラーがあっても、文書規則の警告は表示される（終了コードは 1）", () => {
+  const m = model({ summary: "あ".repeat(61) + "。" });
+  (m.features[0].flow[0] as { evidence: string[] }).evidence = ["E404"];
+  const r = cli("validate", setup(m).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("E404");
+  expect(r.err).toContain("警告 model.summary");
+});
+
+test("文書規則: 対応しない括弧は除外せず、対応する括弧だけを除外する", () => {
+  const bad = proseErr("「適宜』を選ぶ。");
+  expect(bad.code).toBe(1);
+  expect(bad.err).toContain("曖昧語「適宜」");
+  expect(proseErr("「適宜」を選ぶ。").err).toBe("");
+});
+
+test("文書規則: 濁点付きの半角カナも表記ゆれとして、原文の半角表記で報告する", () => {
+  const r = proseErr("全角ＡＢＣのあとにｶﾞｲﾄﾞを開く。", "ガイド");
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("表記ゆれ「ｶﾞｲﾄﾞ」は「ガイド」に統一します");
+  expect(proseErr("ガイドを開く。", "ガイド").err).toBe("");
+});
+
+test("判断図: 結果だけの図の説明に「undefined」を出さない", () => {
+  const d = { start: "r1", nodes: [dresult("r1", "そのまま申請する。")] };
+  const { r, text } = generate(withDecision(d), "internal");
+  expect(r.code).toBe(0);
+  expect(text).not.toContain("undefined");
+  expect(text).toContain("対応を示す図");
+});
+
+// ---- 最終の HTML の走査 ----
+{
+  const LEAK = "src/invoice/submit.ts";
+  const decisionWith = (f: (d: ReturnType<typeof decisionTree>) => void) => {
+    const d = decisionTree();
+    f(d);
+    return withDecision(d);
+  };
+  const cases: [string, unknown][] = [
+    [
+      "decision 質問",
+      decisionWith((d) => {
+        d.nodes[0] = dnode("q1", `${LEAK} を見ますか。`, "E1", [
+          ["はい", "r1"],
+          ["いいえ", "q2"],
+        ]) as never;
+      }),
+    ],
+    [
+      "decision 選択肢",
+      decisionWith((d) => {
+        d.nodes[0] = dnode("q1", "締め日前ですか。", "E1", [
+          [LEAK, "r1"],
+          ["いいえ", "q2"],
+        ]) as never;
+      }),
+    ],
+    [
+      "states 状態名",
+      withStates(
+        statesOf({
+          initial: LEAK,
+          names: [LEAK, "申請中"],
+          transitions: [{ from: LEAK, to: "申請中", operation: "申請する", evidence: ["E1"] }],
+        }),
+      ),
+    ],
+    [
+      "states 操作",
+      withStates(
+        statesOf({
+          transitions: [{ from: "下書き", to: "申請中", operation: LEAK, evidence: ["E1"] }],
+        }),
+      ),
+    ],
+    ["stories who", model({ stories: [story({ who: LEAK })] })],
+    ["stories purpose", model({ stories: [story({ purpose: LEAK })] })],
+    ["glossary 意味", model({ glossary: [{ term: "締め日", meaning: LEAK }] })],
+    ["glossary 用語", model({ glossary: [{ term: LEAK, meaning: "意味です。" }] })],
+    [
+      "conflicts",
+      model({
+        conflicts: [{ ...model().conflicts[0], summary: `${LEAK} の扱いが異なります。` }],
+      }),
+    ],
+    [
+      "conflicts 値",
+      model({
+        conflicts: [
+          { ...model().conflicts[0], code: { text: `${COMMIT} の上限です。`, evidence: ["E1"] } },
+        ],
+      }),
+    ],
+  ];
+  for (const [name, m] of cases)
+    test(`public: ${name} への内部情報の混入を拒否し、成果物を残さない`, () => {
+      const g = generate(m, "public");
+      expect(g.r.code).toBe(1);
+      expect(g.r.err).toMatch(/登録済みの内部情報|内部情報の形式/);
+      expect(existsSync(g.out)).toBe(false);
+    });
+}
+
+test("public: 投影後に加わる固定の文言（見出し）に登録済みの値が現れても、最終の HTML の走査で拒否する", () => {
+  const g = generate(
+    model({ evidence: [{ ...evidence[0], symbol: "目次" }, evidence[1], evidence[2]] }),
+    "public",
+  );
+  expect(g.r.code).toBe(1);
+  expect(g.r.err).toContain("HTML: 登録済みの内部情報を含みます（根拠 E1 の symbol）");
+  expect(existsSync(g.out)).toBe(false);
+});
+
+test("conflicts[].feature: 版つきの文書規則ではエラー、版なしでは警告のままで生成でき、ガイド全体の対応が保留になる", () => {
+  const bare = model().conflicts.map(({ feature: _, ...c }: Record<string, unknown>) => c);
+  const strict = cli("validate", setup(model({ writingRules: "1", conflicts: bare })).file);
+  expect(strict.code).toBe(1);
+  expect(strict.err).toContain("model.conflicts[0].feature");
+  expect(strict.err).not.toContain("警告");
+  const named = cli("validate", setup(model({ ...STRICT })).file);
+  expect(named.code).toBe(0);
+  const loose = setup(model({ conflicts: bare }));
+  const v = cli("validate", loose.file);
+  expect(v.code).toBe(0);
+  expect(v.err).toContain("警告 model.conflicts[0].feature");
+  expect(v.err).toContain("ガイド全体の必要な対応を保留");
+  const g = generate(model({ conflicts: bare }), "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("金額を確認する。");
+  expect(g.text).toContain("必要な対応は確定していません");
+  expect(g.text).toContain('id="conflict-notice"');
+});
+
+test("feature のない食い違いが 1 件でもあれば、全機能の対応・変更点・判断図の結果を保留にする", () => {
+  const named = { ...model().conflicts[0], feature: "請求書の申請" };
+  const bare = { ...model().conflicts[0], feature: undefined };
+  const base = withDecision(decisionTree(), { conflicts: [named, bare] });
+  const other = {
+    ...base.features[0],
+    name: "請求書の取消",
+    actions: [{ text: "取消理由を入力する。", evidence: ["E1"] }],
+  };
+  const input = { ...base, features: [base.features[0], other] };
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code).toBe(0);
+    expect(text).not.toContain("取消理由を入力する。");
+    expect(text).not.toContain("金額を確認する。");
+    expect(text).not.toContain("上長へ承認を依頼する。");
+    expect(text).toContain("対応: 必要な対応は確定していません");
+  }
+  const changed = cmp(
+    [{ ...change("changed", "請求書の取消", ["B1", "E1"]), action: "再申請する。" }],
+    {
+      conflicts: [bare],
+    },
+  );
+  const g = genCmp(changed, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("再申請する。");
+});
+
+// ---- レビュー対応: 操作名の先頭区切り、対象外の食い違い、全体保留時の巻末（#239） ----
+test("文書規則: 先頭に区切りを持つ操作名の完全一致を表記ゆれと見なさない", () => {
+  for (const op of ["--help", "_id"]) {
+    const m = model({
+      ...STRICT,
+      features: [
+        {
+          name: "請求書の申請",
+          purpose: "目的です。",
+          operations: [op],
+          flow: [{ text: `${op} を指定する。`, evidence: ["E1"] }],
+        },
+      ],
+    });
+    const r = cli("validate", setup(m).file);
+    expect(r.err, op).toBe("");
+    expect(r.code, op).toBe(0);
+  }
+});
+
+const outOfScope = { ...model().conflicts[0], feature: undefined, scope: "out-of-scope" };
+
+test("対象外の食い違い: 比較元のない機能 A のモデルでも scope で記録でき、A の対応は保留にならない", () => {
+  const m = model({ ...STRICT, conflicts: [outOfScope] });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(m, audience);
+    expect(r.code, r.err).toBe(0);
+    expect(text).toContain("金額を確認する。");
+    expect(text).toContain("食い違いが 1 件あります");
+    expect(text).toContain('id="conflicts"');
+    expect(text).toContain("上限は 100 万円です。");
+  }
+  // 機能名つきの食い違いは、その機能だけを保留にする（対象外と併記しても他は保留にならない）。
+  const mixed = generate(
+    model({ ...STRICT, conflicts: [STRICT.conflicts[0], outOfScope] }),
+    "public",
+  );
+  expect(mixed.text).toContain("食い違いが 2 件あります");
+});
+
+test("対象外の食い違い: feature も scope もないものは全体保留のまま、両方あるか不正な scope はエラー", () => {
+  const bare = { ...model().conflicts[0], feature: undefined };
+  const held = generate(model({ conflicts: [outOfScope, bare] }), "public");
+  expect(held.r.code).toBe(0);
+  expect(held.text).not.toContain("金額を確認する。");
+  const strict = cli("validate", setup(model({ writingRules: "1", conflicts: [bare] })).file);
+  expect(strict.code).toBe(1);
+  expect(strict.err).toContain("out-of-scope");
+  const both = cli(
+    "validate",
+    setup(model({ writingRules: "1", conflicts: [{ ...outOfScope, feature: "請求書の申請" }] }))
+      .file,
+  );
+  expect(both.code).toBe(1);
+  expect(both.err).toContain("model.conflicts[0].scope");
+  for (const scope of ["other", ""]) {
+    const r = cli("validate", setup(model({ conflicts: [{ ...outOfScope, scope }] })).file);
+    expect(r.code, scope).toBe(1);
+    expect(r.err, scope).toContain("model.conflicts[0].scope");
+  }
+});
+
+test("全体保留でも、未確認の対応は保留中として巻末に残り、確認済みの対応は本文で保留のまま", () => {
+  const bare = { ...model().conflicts[0], feature: undefined };
+  const f = model().features[0];
+  const input = model({
+    conflicts: [bare],
+    features: [
+      {
+        ...f,
+        actions: [
+          { text: "未確認の操作を実行する。", evidence: ["E3"] },
+          { text: "金額を確認する。", evidence: ["E1"] },
+        ],
+      },
+    ],
+  });
+  for (const audience of ["internal", "public"]) {
+    const { r, text } = generate(input, audience);
+    expect(r.code, r.err).toBe(0);
+    const tail = text.slice(text.indexOf('id="unconfirmed"'));
+    expect(tail).toContain("請求書の申請");
+    expect(tail).toContain("請求書の申請: 必要な対応（保留中・未確認）");
+    expect(text).not.toContain("未確認の操作を実行する。");
+    expect(text).not.toContain("金額を確認する。");
+    expect(text).toContain("必要な対応は確定していません");
+  }
 });

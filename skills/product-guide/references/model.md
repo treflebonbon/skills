@@ -17,7 +17,9 @@
   ],
   "glossary": [{ "term": "…", "meaning": "…" }],
   "unconfirmed": ["確認できていない事項"],
-  "conflicts": [{ "summary": "…", "code": <claim>, "decision": <claim> }],
+  "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\" では feature か scope が必須、どちらもなければ任意（警告）", "scope": "out-of-scope（任意。ガイドの対象外で見つけた食い違い。feature とは同時に書けない）", "code": <claim>, "decision": <claim> }],
+  "writingRules": "1",  // 任意。文書規則の版。指定すると違反がエラー、なければ警告（references/writing-rules.md）
+  "stories": [{ "who": "誰が", "purpose": "何のために", "features": ["使う機能名"], "evidence": ["E1"] }],  // 任意。ストーリー図
   "features": [
     {
       "name": "…",
@@ -28,7 +30,9 @@
       "conditions": [<claim>],
       "exceptions": [<claim>],
       "constraints": [<claim>],
-      "actions": [<claim>]
+      "actions": [<claim>],
+      "states": { "initial": "初期状態の名前", "names": ["状態名"], "transitions": [{ "from": "状態名", "to": "状態名", "operation": "状態を移す操作名", "evidence": ["E1"] }] },  // 任意。状態遷移図
+      "decision": { "start": "q1", "nodes": [{ "id": "q1", "question": <claim>, "options": [{ "label": "選択肢の文言", "next": "r1" }] }, { "id": "r1", "result": <claim> }] }  // 任意。判断図
     }
   ]
 }
@@ -36,6 +40,7 @@
 
 - 機能の必須項目は `name`・`purpose`（空でない文字列）・`flow`（1 件以上）。`availability` を含め他は省略でき、`operations`・`conditions`・`exceptions`・`constraints`・`actions` は空配列でもよい。提供状況が `unknown` / `proposed` の機能の `flow` には、コードが行うことだけを書き、提供済みとは書かない。
 - コードが無い `proposed` 機能の `flow` は、計画中であることだけを書き、`inferred` の根拠（`note` のみ。`commit`・`path` は不要）を引く。無関係なコードを根拠にしない。
+- `states`（任意）は、対象がどの操作でどの状態へ移るかを示す状態遷移図の元になる。ない機能には図を出さない。`names` は状態名の一覧で、重複を拒否する。`initial` は `names` のうち 1 つで、図では二重の枠で示す。`transitions` は 1 件以上で、各遷移が主張として根拠を引く（対象版の根拠だけ）。`from`・`to` は `names` にある状態に限る。同じ状態の間に複数の遷移と、自己ループ（`from` と `to` が同じ）を書いてよい。`operation` は画面上の操作名をそのまま書く。上限は状態 30 個・遷移 60 件で、超えると `validate` が拒否する。推測と未確認の根拠だけの遷移は、図と表から外れて巻末へ回る。図と同じ内容の遷移表が併記される。
 - `confirmedOn` は、その版を調査した日付。
 - 記録先の決定規則。入力を 1 つずつの主張（対象・版・条件をそろえた事実か判断）に分け、上から順に最初に当てはまる規則で記録先を決める。
 
@@ -60,7 +65,9 @@
 - 根拠の版の一致検査は、`commit` を書いた根拠だけが対象。`code-verified` は `commit` が必須なので常に検査されるが、他の区分は `commit` が任意で、書かなければ版の一致は検査されない。
 - `summary` は現行の概要で、`proposed` の機能を現行として書かない（自由記述は検査できない）。`changes[].feature` が `proposed` の機能を指すとき、`removed` 以外（`added` / `changed` / `unchanged`）は拒否される。
 - `evidence.kind` は `code-verified` / `approved-decision` / `inferred` / `unverified`。`code-verified` には `commit` と `path` が必須で、`commit` は対象版と一致する。
-- `conflicts` のコード側は `code-verified`、業務判断側は `approved-decision` の根拠を含む。
+- `stories`（任意）は、誰が・何のために・どの機能を使うかを、ガイド全体で一枚のストーリー図にする項目。各要素は `who`・`purpose`・`features`（1〜5 件の機能名）・`evidence`（1 件以上、対象版の根拠だけ）を持つ。`features` が指す機能は `model.features` に存在し、`proposed` でないものに限る。ストーリーは 20 件まで、図のノード（利用者と機能の重複を除いた数）は 30 個まで、辺（ストーリーと機能の組）は 60 本まで。超えると `validate` が拒否する。`who`・`purpose` は出力に渡る自由記述で、`public` では他の自由記述と同じ検査を受け、文書規則の対象でもある。根拠が `code-verified` か `approved-decision` を含まないストーリーは図と一覧から外れ、巻末の「確認できていない事項」に平文で出る。図は機能一覧の前に、同じ内容の一覧つきで出る。`stories` を持たないモデルには図も節も出ない。
+- 機能名（`features[].name`）は重複できない。重複は `validate` が拒否する。
+- `conflicts` のコード側は `code-verified`、業務判断側は `approved-decision` の根拠を含む。`feature` は、`writingRules: "1"` を指定したモデルでは、`scope: "out-of-scope"` と並ぶどちらか一方が必須で、どちらもないと `validate` がエラーにする（食い違いが関わる機能名を書く。機能が `changes` にだけあるときはその名前でよい）。ガイドの対象外の機能で見つけた食い違いは、`feature` を書かず `scope: "out-of-scope"` を書く。両方書く、または `out-of-scope` 以外の値を書くとエラーになる。対象外の食い違いは冒頭の件数と巻末の節には出るが、どの機能の対応も保留にしない。`writingRules` がないモデルでは任意のままで、書かないと警告になる。`feature` も `scope` もない食い違いが 1 件でもあると、関わる機能を特定できないため、ガイド全体の `actions`・`changes` の `action`・判断図の結果が保留になる（冒頭の通知と巻末の節は従来どおり出る）。機能名を書いた食い違いは、その機能だけを保留にする。版なしの既存モデルを壊さないために、必須にするのは版つきの規則だけである。判断図は木だけで、分岐の合流（複数の選択肢が同じノードへ進む形）は `validate` が拒否する。
 - `flow` の各手順には、任意の `group`（業務区分の入れ子。外側から内側の順の文字列配列で、1 段以上、4 段まで）を付けられる。`group` を持つ手順が 1 件でもある `flow` は、ELK.js が区分の枠で囲んで配置した SVG 図になり、手順リストにも区分が文字で出る。`group` を持たない `flow`（既存のモデル）は従来どおり Dagre の単純な図になる。`group` は出力に渡る自由記述なので、`public` では他の自由記述と同じ検査を受け、実装詳細を書かない。入れ子が 4 段を超える等で配置できなければ、Dagre と同じく「図の配置に失敗」で失敗する。
 - `flow` は番号付き手順リストと、同じ手順から Dagre で配置した SVG 図（文章説明付き）として表示する。1 件以上必要。手順が 30 件を超える等で配置できなければ、`generate` は「図の配置に失敗」で終了コード 1 になり、成果物を作らない（図を省いて生成しない）。
 - `evidence.version` は `target`（既定）か `baseline`。`target` の根拠の `commit` は対象版、`baseline` は比較元と一致する。機能・矛盾の主張は対象版の根拠だけを参照できる。
@@ -68,3 +75,9 @@
 - `who`・`summary`・`action` は、人・エージェントが影響を調べて書く。コード差分やコミットメッセージだけで影響を断定しない。出力先は `<対象版>-vs-<比較元>-<audience>` になる。
 - `operations` は利用者が画面と照合する公開操作名で、`evidence.symbol` は根拠としての内部コードシンボル。別の項目であり、`public` では `evidence` 全体が出力に渡らない。公開操作名にコードのシンボル名を書かない。
 - `public` の自由記述（題名・要約・操作名・用語集・未確認事項・主張・矛盾）に、パス・シンボル・コミット ID・ADR／issue 番号・ブランチ名などの実装詳細を書かない。出力に渡る項目の走査は、登録済みの値（シンボルは識別子の境界で照合）と典型的な形（7〜40 桁の 16 進 ID、`ADR` の後の数字、`issue` の後の数字と `#数字`、`origin/`・`refs/heads/` のブランチ名、`.ts`・`.js`・`.mjs`・`.py`・`.md`・`.json`・`.tsx`・`.rs`・`.go`）による最後の安全網で、完全な保証ではない。`PR#75`・全角の `＃75`・`.jsx` などは検出できず、拡張子形式を含む通常の文章は誤検知される。詳細は `SKILL.md` の「保証の範囲」。
+
+- `decision` は機能ごとの任意項目で、判断図（質問と選択肢の木）の入力になる。`start` は始点のノード ID。`nodes` の各ノードは、質問（`question` と `options`）か結果（`result`）のどちらか一方で、`question` と `result` は主張（`<claim>`）として対象版の根拠を引く。`options` の各項目は、選択肢の文言 `label` と、次のノードの ID `next`。結果は、読者が取るべき対応を書く。`validate` は次を拒否する。
+  - 始点がない、ノード ID の重複、存在しない `next`、選択肢のない質問（結果で終わらない経路）
+  - 循環、始点から到達できないノード、複数の選択肢から参照されるノード（判断図は木）
+  - 規模の超過: ノードは 20 個まで、質問の深さは 6 段まで、1 つの質問の選択肢は 5 件まで（定数 `DECISION`）
+- 判断図は、図と、同じ内容の入れ子の一覧（質問と各選択肢の場合の対応）で出る。`decision` のない機能には出ない。確認できていない主張（推測・未確認の根拠だけ）が 1 件でもある判断図は、図ごと外れ、その主張が巻末の「確認できていない事項」へ回る。食い違いが `feature` で指された機能の判断図は、質問と選択肢は残り、結果は「必要な対応は確定していません」に置き換わる。`label`・主張の文章は出力に渡る自由記述で、`public` では他の自由記述と同じ検査を受け、文書規則の対象になる。
