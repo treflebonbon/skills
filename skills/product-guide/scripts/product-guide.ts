@@ -737,6 +737,12 @@ function validate(input: Json): {
     ]),
   ];
   const warnings: string[] = [];
+  conflicts.forEach((c, i) => {
+    if (c.feature) return;
+    const msg = `model.conflicts[${i}].feature: 食い違いが関わる機能名を書いてください（機能名は changes にだけある場合も可）。書かないと、その機能の必要な対応を保留にできません`;
+    if (writingRules) errors.push(msg);
+    else warnings.push(`警告 ${msg}`);
+  });
   for (const [path, text] of prose)
     for (const msg of checkProse(text, fixed))
       (writingRules ? errors : warnings).push(`${writingRules ? "" : "警告 "}${path}: ${msg}`);
@@ -951,7 +957,7 @@ function project(m: Model, audience: Audience) {
 type View = ReturnType<typeof project>;
 
 // 最後の安全網。完全な保証ではなく、登録済みの値と典型的な形だけを検出する。
-function leaks(m: Model, view: View): string[] {
+function leaks(m: Model, view: View, html: string): string[] {
   // 登録済みの値。symbol は短い識別子（`D` など）が通常の文章（`PDF`）に紛れて一致しないよう、識別子の境界で照合する。
   // path と commit は部分一致のまま。拒否メッセージには、一致した根拠の ID と項目だけを出し、値は出さない。
   const IDENT = "A-Za-z0-9_$";
@@ -999,6 +1005,21 @@ function leaks(m: Model, view: View): string[] {
       for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
   };
   walk(view, "出力");
+  // 最終の HTML も走査する。SVG の属性・title・aria-label・図の見出しなど、投影後に加わる文字を含む。
+  // 固定の CSS と、図の内部 ID や class などの構造用の属性は除く。読者に見える・読み上げられる文字（本文・title・
+  // 説明用の属性）だけを、エスケープを元に戻して照合する。
+  const rendered = html
+    .replace(/<style>[\s\S]*?<\/style>/g, "")
+    .replace(/<[^>]*>/g, (tag) =>
+      [...tag.matchAll(/\s(?:aria-label|aria-description|alt|title)="([^"]*)"/g)]
+        .map((a) => ` ${a[1]} `)
+        .join(""),
+    )
+    .replace(
+      /&(quot|#39|lt|gt|amp);/g,
+      (_, e: string) => ({ quot: '"', "#39": "'", lt: "<", gt: ">", amp: "&" })[e] ?? "",
+    );
+  walk(rendered, "HTML");
   return found;
 }
 
@@ -1730,16 +1751,16 @@ if (command === "validate" && file && rest.length === 0) {
   if (!audience || !out) fail(2, usage);
   const model = load(file);
   const view = project(model, audience);
-  if (audience === "public") {
-    const found = leaks(model, view);
-    if (found.length)
-      fail(1, "public に出せない内部情報が見つかりました。成果物は作成しません。", ...found);
-  }
   let html = "";
   try {
     html = await render(view); // 図の配置失敗はここで止め、書込み前なので成果物は残らない。
   } catch (e) {
     fail(1, (e as Error).message);
+  }
+  if (audience === "public") {
+    const found = leaks(model, view, html);
+    if (found.length)
+      fail(1, "public に出せない内部情報が見つかりました。成果物は作成しません。", ...found);
   }
   const parent = resolve(out);
   const dir = join(

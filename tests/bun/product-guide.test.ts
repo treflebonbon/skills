@@ -83,6 +83,19 @@ function model(patch: Record<string, unknown> = {}) {
   };
 }
 
+// 版つきの文書規則では、食い違いに機能名が要る。
+const STRICT = {
+  writingRules: "1",
+  conflicts: [
+    {
+      summary: "上限額の扱いが異なります。",
+      feature: "請求書の申請",
+      code: { text: "上限は 100 万円です。", evidence: ["E1"] },
+      decision: { text: "上限は 200 万円とする方針です。", evidence: ["E2"] },
+    },
+  ],
+};
+
 function setup(m: unknown) {
   const dir = mkdtempSync(join(tmpdir(), "product-guide-"));
   const file = join(dir, "model.json");
@@ -856,7 +869,8 @@ const rejects = (m: unknown, reason: string) => {
 };
 const accepts = (m: unknown) => {
   const r = cli("validate", setup(m).file);
-  expect(r.err).toBe("");
+  // 既定の model() の食い違いは機能名を持たないので、その警告だけは許す。
+  expect(r.err.split("\n").filter((l) => l && !l.includes("conflicts[0].feature"))).toEqual([]);
   expect(r.code).toBe(0);
 };
 
@@ -1148,8 +1162,7 @@ test("比較版: 確認できない変更点は本文から外れて巻末へ移
 // ---- 文書規則 ----
 const ok60 = "あ".repeat(60) + "。";
 const ng61 = "あ".repeat(61) + "。";
-const withSummary = (summary: string, rules = true) =>
-  model({ summary, ...(rules ? { writingRules: "1" } : {}) });
+const withSummary = (summary: string, rules = true) => model({ summary, ...(rules ? STRICT : {}) });
 
 test("文書規則: 版ありは 60 字を通し 61 字をエラーにする", () => {
   const s60 = setup(withSummary(ok60));
@@ -1187,7 +1200,7 @@ test("文書規則: 曖昧語は執筆した文章だけで検出する", () => 
     expect(cli("validate", setup(withSummary(v)).file).code).toBe(1);
   // 括弧・引用符・操作名・用語は除外。括弧内の句点で文は分かれない。
   const good = model({
-    writingRules: "1",
+    ...STRICT,
     summary: "画面に「適宜。など」と出る。`など` は識別子です。",
     glossary: [{ term: "基本的に", meaning: "用語の定義です。" }],
     features: [
@@ -1205,7 +1218,7 @@ test("文書規則: 曖昧語は執筆した文章だけで検出する", () => 
 test("文書規則: 表記ゆれを検出する", () => {
   const m = (text: string) =>
     model({
-      writingRules: "1",
+      ...STRICT,
       glossary: [{ term: "ユーザー", meaning: "利用者です。" }],
       features: [
         {
@@ -1223,7 +1236,7 @@ test("文書規則: 表記ゆれを検出する", () => {
 
 test("文書規則: 空白を含む用語の直後の空白を表記ゆれと見なさない", () => {
   const m = model({
-    writingRules: "1",
+    ...STRICT,
     glossary: [{ term: "release PR", meaning: "次の版の PR です。" }],
     features: [
       {
@@ -1238,7 +1251,7 @@ test("文書規則: 空白を含む用語の直後の空白を表記ゆれと見
 
 const proseModel = (text: string, term = "ファイル", extra: Record<string, unknown> = {}) =>
   model({
-    writingRules: "1",
+    ...STRICT,
     glossary: [{ term, meaning: "用語です。" }],
     features: [{ name: "請求書の申請", purpose: "目的です。", flow: [{ text, evidence: ["E1"] }] }],
     ...extra,
@@ -1280,7 +1293,7 @@ test("文書規則: scope の investigated / notInvestigated も検査する", (
   const long = "あ".repeat(61);
   for (const key of ["investigated", "notInvestigated"]) {
     const m = model({
-      writingRules: "1",
+      ...STRICT,
       scope: { investigated: ["請求書"], notInvestigated: ["取消"], [key]: [long] },
     });
     const r = cli("validate", setup(m).file);
@@ -1814,7 +1827,7 @@ test("public: 判断図の自由記述の内部情報を拒否し、短い識別
 test("判断図の文章にも文書規則が効く（版の指定でエラー）", () => {
   const d = decisionTree();
   d.nodes[1] = dresult("r1", "適宜申請する。") as never;
-  const strict = setup(withDecision(d, { writingRules: "1" }));
+  const strict = setup(withDecision(d, STRICT));
   const r = cli("validate", strict.file);
   expect(r.code).toBe(1);
   expect(r.err).toContain("曖昧語");
@@ -2002,4 +2015,105 @@ test("判断図: 結果だけの図の説明に「undefined」を出さない", 
   expect(r.code).toBe(0);
   expect(text).not.toContain("undefined");
   expect(text).toContain("対応を示す図");
+});
+
+// ---- 最終の HTML の走査 ----
+{
+  const LEAK = "src/invoice/submit.ts";
+  const decisionWith = (f: (d: ReturnType<typeof decisionTree>) => void) => {
+    const d = decisionTree();
+    f(d);
+    return withDecision(d);
+  };
+  const cases: [string, unknown][] = [
+    [
+      "decision 質問",
+      decisionWith((d) => {
+        d.nodes[0] = dnode("q1", `${LEAK} を見ますか。`, "E1", [
+          ["はい", "r1"],
+          ["いいえ", "q2"],
+        ]) as never;
+      }),
+    ],
+    [
+      "decision 選択肢",
+      decisionWith((d) => {
+        d.nodes[0] = dnode("q1", "締め日前ですか。", "E1", [
+          [LEAK, "r1"],
+          ["いいえ", "q2"],
+        ]) as never;
+      }),
+    ],
+    [
+      "states 状態名",
+      withStates(
+        statesOf({
+          initial: LEAK,
+          names: [LEAK, "申請中"],
+          transitions: [{ from: LEAK, to: "申請中", operation: "申請する", evidence: ["E1"] }],
+        }),
+      ),
+    ],
+    [
+      "states 操作",
+      withStates(
+        statesOf({
+          transitions: [{ from: "下書き", to: "申請中", operation: LEAK, evidence: ["E1"] }],
+        }),
+      ),
+    ],
+    ["stories who", model({ stories: [story({ who: LEAK })] })],
+    ["stories purpose", model({ stories: [story({ purpose: LEAK })] })],
+    ["glossary 意味", model({ glossary: [{ term: "締め日", meaning: LEAK }] })],
+    ["glossary 用語", model({ glossary: [{ term: LEAK, meaning: "意味です。" }] })],
+    [
+      "conflicts",
+      model({
+        conflicts: [{ ...model().conflicts[0], summary: `${LEAK} の扱いが異なります。` }],
+      }),
+    ],
+    [
+      "conflicts 値",
+      model({
+        conflicts: [
+          { ...model().conflicts[0], code: { text: `${COMMIT} の上限です。`, evidence: ["E1"] } },
+        ],
+      }),
+    ],
+  ];
+  for (const [name, m] of cases)
+    test(`public: ${name} への内部情報の混入を拒否し、成果物を残さない`, () => {
+      const g = generate(m, "public");
+      expect(g.r.code).toBe(1);
+      expect(g.r.err).toMatch(/登録済みの内部情報|内部情報の形式/);
+      expect(existsSync(g.out)).toBe(false);
+    });
+}
+
+test("public: 投影後に加わる固定の文言（見出し）に登録済みの値が現れても、最終の HTML の走査で拒否する", () => {
+  const g = generate(
+    model({ evidence: [{ ...evidence[0], symbol: "目次" }, evidence[1], evidence[2]] }),
+    "public",
+  );
+  expect(g.r.code).toBe(1);
+  expect(g.r.err).toContain("HTML: 登録済みの内部情報を含みます（根拠 E1 の symbol）");
+  expect(existsSync(g.out)).toBe(false);
+});
+
+test("conflicts[].feature: 版つきの文書規則ではエラー、版なしでは警告のままで生成でき、保留は起きない", () => {
+  const bare = model().conflicts.map(({ feature: _, ...c }: Record<string, unknown>) => c);
+  const strict = cli("validate", setup(model({ writingRules: "1", conflicts: bare })).file);
+  expect(strict.code).toBe(1);
+  expect(strict.err).toContain("model.conflicts[0].feature");
+  expect(strict.err).not.toContain("警告");
+  const named = cli("validate", setup(model({ ...STRICT })).file);
+  expect(named.code).toBe(0);
+  const loose = setup(model({ conflicts: bare }));
+  const v = cli("validate", loose.file);
+  expect(v.code).toBe(0);
+  expect(v.err).toContain("警告 model.conflicts[0].feature");
+  const g = generate(model({ conflicts: bare }), "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toContain("金額を確認する。");
+  expect(g.text).toContain('id="conflict-notice"');
 });
