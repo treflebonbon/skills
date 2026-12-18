@@ -15,7 +15,7 @@ import {
   RS_PATH,
 } from "./checkout-flow.mjs";
 
-const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 export const buildRealContentDocument = async () => {
   const architecture = await generateArchitecture({

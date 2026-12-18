@@ -10,7 +10,6 @@ const version = json("plugin.json").version;
 const skills = [
   "delete-comment",
   "dogfood",
-  "domain-modeling-studio",
   "marp",
   "md-agents-review",
   "md-claude-review",
@@ -26,6 +25,27 @@ const frontmatter = (name: string) => {
   expect(match, name + " frontmatter").not.toBeNull();
   return match![1];
 };
+
+test("test_product_guide_is_the_format_router_and_the_old_studio_skill_is_gone", () => {
+  expect(fs.existsSync(resolve(root, "skills/domain-modeling-studio")), "旧 skill").toBe(false);
+  expect(
+    fs.existsSync(resolve(root, "skills/product-guide/studio/SKILL.md")),
+    "入れ子の SKILL.md",
+  ).toBe(false);
+  for (const path of [
+    "skills/product-guide/studio/instructions.md",
+    "skills/product-guide/references/wiki.md",
+  ])
+    expect(fs.statSync(resolve(root, path)).isFile(), path).toBe(true);
+  const router = read("skills/product-guide/SKILL.md");
+  for (const text of ["studio", "wiki", "document", "第二引数", "段階 (2) で実装予定"])
+    expect(router, text).toContain(text);
+  expect(router).toMatch(/省略[\s\S]*(止ま|停止)/);
+  expect(frontmatter("product-guide")).toMatch(/^disable-model-invocation: true$/m);
+  expect(read("skills/product-guide/agents/openai.yaml")).toMatch(
+    /^policy:\n\s+allow_implicit_invocation: false\s*$/ms,
+  );
+});
 
 test("test_skill_directories_are_the_exact_public_set", () => {
   const names = fs
@@ -160,7 +180,7 @@ test("test_readme_documents_all_skills_platforms_and_dependency_routes", () => {
     "Bash 4.0",
     "readlink -f",
     "skills/dogfood/references/dependencies.md",
-    "skills/domain-modeling-studio/references/dependencies.md",
+    "skills/product-guide/studio/references/dependencies.md",
     "skills/product-guide/references/dependencies.md",
     "docs/raw-codex-isolation.md",
   ])
@@ -175,7 +195,7 @@ test("test_readme_documents_all_skills_platforms_and_dependency_routes", () => {
 test("test_optional_ast_grep_and_xvfb_dependencies_are_route_scoped", () => {
   for (const value of ["ast-grep", "0.42.1", "Xvfb", "xauth"])
     expect(read("README.md")).toContain(value);
-  const studio = read("skills/domain-modeling-studio/references/dependencies.md");
+  const studio = read("skills/product-guide/studio/references/dependencies.md");
   for (const value of [
     "ast-grep 0.42.1",
     "npm install --global @ast-grep/cli@0.42.1",
@@ -256,7 +276,7 @@ test("test_default_quality_entry_runs_nested_node_and_fixture_bats", () => {
     expect(scripts.test, "quality entry").toContain(command);
   for (const target of [
     "skills/dogfood/tests/runtime.test.mjs",
-    "skills/domain-modeling-studio",
+    "skills/product-guide/studio",
     "packages/wsl2-browser",
   ])
     expect(scripts["test:node"]).toContain(target);
@@ -277,14 +297,14 @@ test("test_default_quality_entry_runs_nested_node_and_fixture_bats", () => {
 
 test("test_formatter_ignores_generated_and_vendor_assets", () => {
   const patterns = json(".oxfmtrc.json").ignorePatterns;
-  expect(patterns).toContain("skills/domain-modeling-studio/dist/**");
+  expect(patterns).toContain("skills/product-guide/studio/dist/**");
   expect(patterns).toContain("**/vendor/**");
 });
 
 test("test_license_and_third_party_notices_are_packaged", () => {
   expect(read("LICENSE"), "package license").toContain("MIT License");
   for (const file of [
-    "skills/domain-modeling-studio/dist/THIRD-PARTY-LICENSES.txt",
+    "skills/product-guide/studio/dist/THIRD-PARTY-LICENSES.txt",
     "packages/wsl2-browser/THIRD_PARTY_NOTICES.md",
   ])
     expect(fs.statSync(resolve(root, file)).isFile(), file).toBe(true);
@@ -327,7 +347,7 @@ test("test_npm_locks_use_public_registry_urls_and_integrity", () => {
   for (const path of [
     "development/package-lock.json",
     "skills/dogfood/references/package-lock.json",
-    "skills/domain-modeling-studio/package-lock.json",
+    "skills/product-guide/studio/package-lock.json",
     "skills/product-guide/package-lock.json",
     "packages/wsl2-browser/package-lock.json",
   ]) {

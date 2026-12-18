@@ -4,19 +4,18 @@ Claude Code、Codex、Antigravity CLI で使う Agent Skills plugin です。最
 
 ## 収録 skill
 
-| Skill                    | 用途                                                     |
-| ------------------------ | -------------------------------------------------------- |
-| `delete-comment`         | コードコメントを棚卸しし、処置案と削減見込みを報告       |
-| `dogfood`                | Web アプリや Chrome MV3 拡張を検査し、ローカル証跡を報告 |
-| `domain-modeling-studio` | 既存コードを調べ、人が編集できる offline model を作成    |
-| `marp`                   | Marp CLI でスライド・PDF を作成                          |
-| `md-agents-review`       | `AGENTS.md` と Codex 向け指示をレビュー                  |
-| `md-claude-review`       | `CLAUDE.md` と Claude Code 向け指示をレビュー            |
-| `pr-screenshots`         | 既存 PR に画像を添付する手順                             |
-| `product-guide`          | 対象版の利用ガイド（単体 HTML）を根拠付きモデルから作成  |
-| `rop`                    | Elixir・Gleam・Rust・Effect-TS の ROP を適用             |
-| `ui-grill-with-docs`     | UI/UX の設計質問を、質問カード形式の offline HTML で作成 |
-| `worktree-gc`            | repo-local worktree の保護付き診断・回収                 |
+| Skill                | 用途                                                                                            |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `delete-comment`     | コードコメントを棚卸しし、処置案と削減見込みを報告                                              |
+| `dogfood`            | Web アプリや Chrome MV3 拡張を検査し、ローカル証跡を報告                                        |
+| `marp`               | Marp CLI でスライド・PDF を作成                                                                 |
+| `md-agents-review`   | `AGENTS.md` と Codex 向け指示をレビュー                                                         |
+| `md-claude-review`   | `CLAUDE.md` と Claude Code 向け指示をレビュー                                                   |
+| `pr-screenshots`     | 既存 PR に画像を添付する手順                                                                    |
+| `product-guide`      | 第二引数の形式で出力を選ぶ。wiki は利用ガイド、studio は編集可能なモデル（document は実装予定） |
+| `rop`                | Elixir・Gleam・Rust・Effect-TS の ROP を適用                                                    |
+| `ui-grill-with-docs` | UI/UX の設計質問を、質問カード形式の offline HTML で作成                                        |
+| `worktree-gc`        | repo-local worktree の保護付き診断・回収                                                        |
 
 ## 公式配布元から導入する
 
@@ -84,7 +83,7 @@ agy plugin list --json
 
 Antigravity CLI では `/skills` 一覧に表示される名前空間付きの正式名を使います。1.5.5 の headless 経路では、短い `/pr-screenshots` と `/ui-grill-with-docs` は明示起動専用 skill を展開できませんでした。短い名前をモデルが解釈できることと、CLI が skill を明示展開することを区別します。
 
-Claude Code の plugin manifest と Codex の plugin package は公式仕様に従います。Agent Skills の core frontmatter を使い、`ui-grill-with-docs`、`product-guide`、`pr-screenshots` の明示起動条件は維持しています。Claude Code では `disable-model-invocation: true`、Codex では各 `agents/openai.yaml` の `policy.allow_implicit_invocation: false` を使います。これらの runtime 固有 metadata を core upload validator の成功と混同しません。Antigravity CLI の strict validator による manifest 検証と、manual-only の実効制御は別の確認項目です。
+Claude Code の plugin manifest と Codex の plugin package は公式仕様に従います。Agent Skills の core frontmatter を使い、`ui-grill-with-docs`、`product-guide`（全形式）、`pr-screenshots` の明示起動条件は維持しています。Claude Code では `disable-model-invocation: true`、Codex では各 `agents/openai.yaml` の `policy.allow_implicit_invocation: false` を使います。これらの runtime 固有 metadata を core upload validator の成功と混同しません。Antigravity CLI の strict validator による manifest 検証と、manual-only の実効制御は別の確認項目です。
 
 Antigravity App/IDE は[公式 plugin 手順](https://antigravity.google/docs/plugins)に従って配置してください。App/IDE の実機動作は未確認です。
 
@@ -92,21 +91,21 @@ Antigravity App/IDE は[公式 plugin 手順](https://antigravity.google/docs/pl
 
 依存は使う機能の直前にだけ必要です。第三者 skill は公式配布元から runtime の公式手段で別途導入し、この repository へコピーしません。
 
-| Skill                                                                                | 依存・供給元・版                                                                                                                               | 必要になる経路と制約                                                                                                                     |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`delete-comment`](skills/delete-comment/SKILL.md)                                   | Git、対象言語に対応する構文解析器（TypeScript の例は `ast-grep`）                                                                              | 棚卸しは読み取り専用。対象パスを指定できる                                                                                               |
-| [`dogfood`](skills/dogfood/references/dependencies.md)                               | Node.js 20+、npm、npm lock 内の Playwright/Core `1.63.0`。OS の Xvfb と `xauth` は headed retry 用のみ（版・導入法は依存詳細を参照）           | browser 実行時のみ。WSL2 は Windows Managed Chrome。annotation は別途 Microsoft skill と `@playwright/cli` `0.1.22`                      |
-| [`domain-modeling-studio`](skills/domain-modeling-studio/references/dependencies.md) | Node.js 20+、Matt Pocock `domain-modeling` plugin `1.3.1`、Bun 1.4.4+、公式 npm の `@ast-grep/cli`（確認環境で `0.42.1`）                      | Bun と `ast-grep` は TypeScript evidence のみ。browser review は任意                                                                     |
-| [`marp`](skills/marp/SKILL.md)                                                       | Node.js 18+、公式 npm package [`@marp-team/marp-cli@4.5.1`](https://github.com/marp-team/marp-cli/releases/tag/v4.5.1)                         | Marp 変換時。PDF・PowerPoint・画像出力は browser が必要。HTML 出力には不要                                                               |
-| [`md-agents-review`](skills/md-agents-review/SKILL.md)                               | 追加 runtime 依存なし                                                                                                                          | Codex 向け Markdown のレビュー。Git や network 操作は不要                                                                                |
-| [`md-claude-review`](skills/md-claude-review/SKILL.md)                               | Claude Code。Anthropic [`claude-api`](https://github.com/anthropics/skills/tree/main/skills/claude-api) skill は任意で別途導入                 | `prompt-audit` 用。revision は固定せず、未導入時は同梱の公式文書を fallback とする                                                       |
-| [`pr-screenshots`](skills/pr-screenshots/DEPENDENCIES.md)                            | `gh pr comment --attach` 対応版と通常認証・push 権限、Node.js 20.19+、`flock`                                                                  | Playwright は撮影時のみ。本文添付と旧版からの移行は [PR への画像添付](docs/pr-attachments.md)を参照                                      |
-| [`product-guide`](skills/product-guide/references/dependencies.md)                   | Bun 1.4.4+、同梱 bundle の `@dagrejs/dagre` `3.1.3`、`elkjs` `0.11.1`、WASM 版 `@ast-grep/wasm` `0.51.0`（lock 固定・実行時の npm 導入は不要） | 通常の導入済み Bun での実行のみ。raw 隔離内での実行は保証しない                                                                          |
-| [`rop`](skills/rop/SKILL.md)                                                         | reference を読むだけなら追加依存なし                                                                                                           | 対象コードの編集・検証では対象 project の指定 runtime を使う                                                                             |
-| [`ui-grill-with-docs`](skills/ui-grill-with-docs/references/dependencies.md)         | Matt Pocock の `grilling` と `domain-modeling` skills（外部配布）、Bun 1.4.4+。TikZ 図は任意で `lualatex` と `pdftocairo`                      | interview と domain model 作成時。内部 browser があれば先に使い、なければ `playwright-cli`。`codebase-design` は設計境界の検討時のみ必要 |
-| [`worktree-gc`](skills/worktree-gc/DEPENDENCIES.md)                                  | repo-local は Bash + Git 2.7+。fan-out は Bash 4.0+ と GNU-compatible `readlink -f`                                                            | fan-out `--apply` は Linux/WSL2、読める `/proc`、GNU `stat -c` が必要。macOS は repo-local / preview 用                                  |
+| Skill                                                                                    | 依存・供給元・版                                                                                                                               | 必要になる経路と制約                                                                                                                     |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`delete-comment`](skills/delete-comment/SKILL.md)                                       | Git、対象言語に対応する構文解析器（TypeScript の例は `ast-grep`）                                                                              | 棚卸しは読み取り専用。対象パスを指定できる                                                                                               |
+| [`dogfood`](skills/dogfood/references/dependencies.md)                                   | Node.js 20+、npm、npm lock 内の Playwright/Core `1.63.0`。OS の Xvfb と `xauth` は headed retry 用のみ（版・導入法は依存詳細を参照）           | browser 実行時のみ。WSL2 は Windows Managed Chrome。annotation は別途 Microsoft skill と `@playwright/cli` `0.1.22`                      |
+| [`product-guide` の studio 形式](skills/product-guide/studio/references/dependencies.md) | Node.js 20+、Matt Pocock `domain-modeling` plugin `1.3.1`、Bun 1.4.4+、公式 npm の `@ast-grep/cli`（確認環境で `0.42.1`）                      | Bun と `ast-grep` は TypeScript evidence のみ。browser review は任意                                                                     |
+| [`marp`](skills/marp/SKILL.md)                                                           | Node.js 18+、公式 npm package [`@marp-team/marp-cli@4.5.1`](https://github.com/marp-team/marp-cli/releases/tag/v4.5.1)                         | Marp 変換時。PDF・PowerPoint・画像出力は browser が必要。HTML 出力には不要                                                               |
+| [`md-agents-review`](skills/md-agents-review/SKILL.md)                                   | 追加 runtime 依存なし                                                                                                                          | Codex 向け Markdown のレビュー。Git や network 操作は不要                                                                                |
+| [`md-claude-review`](skills/md-claude-review/SKILL.md)                                   | Claude Code。Anthropic [`claude-api`](https://github.com/anthropics/skills/tree/main/skills/claude-api) skill は任意で別途導入                 | `prompt-audit` 用。revision は固定せず、未導入時は同梱の公式文書を fallback とする                                                       |
+| [`pr-screenshots`](skills/pr-screenshots/DEPENDENCIES.md)                                | `gh pr comment --attach` 対応版と通常認証・push 権限、Node.js 20.19+、`flock`                                                                  | Playwright は撮影時のみ。本文添付と旧版からの移行は [PR への画像添付](docs/pr-attachments.md)を参照                                      |
+| [`product-guide` の wiki 形式](skills/product-guide/references/dependencies.md)          | Bun 1.4.4+、同梱 bundle の `@dagrejs/dagre` `3.1.3`、`elkjs` `0.11.1`、WASM 版 `@ast-grep/wasm` `0.51.0`（lock 固定・実行時の npm 導入は不要） | 通常の導入済み Bun での実行のみ。raw 隔離内での実行は保証しない                                                                          |
+| [`rop`](skills/rop/SKILL.md)                                                             | reference を読むだけなら追加依存なし                                                                                                           | 対象コードの編集・検証では対象 project の指定 runtime を使う                                                                             |
+| [`ui-grill-with-docs`](skills/ui-grill-with-docs/references/dependencies.md)             | Matt Pocock の `grilling` と `domain-modeling` skills（外部配布）、Bun 1.4.4+。TikZ 図は任意で `lualatex` と `pdftocairo`                      | interview と domain model 作成時。内部 browser があれば先に使い、なければ `playwright-cli`。`codebase-design` は設計境界の検討時のみ必要 |
+| [`worktree-gc`](skills/worktree-gc/DEPENDENCIES.md)                                      | repo-local は Bash + Git 2.7+。fan-out は Bash 4.0+ と GNU-compatible `readlink -f`                                                            | fan-out `--apply` は Linux/WSL2、読める `/proc`、GNU `stat -c` が必要。macOS は repo-local / preview 用                                  |
 
-Node.js は[公式配布元](https://nodejs.org/en/download)から導入します。Dogfood と撮影が使う `packages/wsl2-browser` の Node.js 最小版は 20.19 です。固定 npm package は `https://registry.npmjs.org/` を source とし、lock file に tarball URL と integrity を記録します。第三者 license 表示は [domain-modeling-studio の notice](skills/domain-modeling-studio/dist/THIRD-PARTY-LICENSES.txt)、[product-guide の notice](skills/product-guide/vendor/THIRD-PARTY-LICENSES.txt)、 [WSL2 browser notice](packages/wsl2-browser/THIRD_PARTY_NOTICES.md) にあります。各依存の詳細には外部 skill/runtime の公式 source、固定 revision、導入経路を記載しています。
+Node.js は[公式配布元](https://nodejs.org/en/download)から導入します。Dogfood と撮影が使う `packages/wsl2-browser` の Node.js 最小版は 20.19 です。固定 npm package は `https://registry.npmjs.org/` を source とし、lock file に tarball URL と integrity を記録します。第三者 license 表示は [domain-modeling-studio の notice](skills/product-guide/studio/dist/THIRD-PARTY-LICENSES.txt)、[product-guide の notice](skills/product-guide/vendor/THIRD-PARTY-LICENSES.txt)、 [WSL2 browser notice](packages/wsl2-browser/THIRD_PARTY_NOTICES.md) にあります。各依存の詳細には外部 skill/runtime の公式 source、固定 revision、導入経路を記載しています。
 
 | Host                         | 汎用 skill | 専用経路                                                                                                                                                        |
 | ---------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

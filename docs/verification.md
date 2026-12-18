@@ -57,7 +57,7 @@ raw 専用 C launcher の正常起動、launcher 単独の SIGKILL、および�
 
 CI の `typescript-evidence` は Bun 1.4.4 と `ast-grep 0.42.1` で `tests/helpers/rop-typescript-evidence.test.ts` を実行し、別の Bun 1.2.14 ジョブで `unavailable` による拒否を確認します。旧版 job のドライバーだけは明示的な設定無効化付きで旧 Bun から直接実行し、共用 runner の最低版チェックとは区別します。対応版では実物の `ast-grep` の版を先に確認するため、ツール不足で native テストがスキップされた結果を成功扱いしません。旧版の拒否テストは専用ジョブで必ず実行します。
 
-CI の `domain-modeling-studio` は、`scripts/build.mjs` で再生成したテンプレートが commit 済みの `dist/` と一致することを確かめ、Node suite と browser workflow（`npm --prefix skills/domain-modeling-studio run test:browser`）を実行します。browser workflow は lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使います。
+CI の `domain-modeling-studio` は、`scripts/build.mjs` で再生成したテンプレートが commit 済みの `dist/` と一致することを確かめ、Node suite と browser workflow（`npm --prefix skills/product-guide/studio run test:browser`）を実行します。browser workflow は lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使います。
 
 Orca の内部 browser で質問シートを開く手順は、2026-12-11 に実機で確認しました（Linux WSL2 上の Orca、ブラウザはペアのデスクトップ側で表示）。`tab create --url file://…` は成功を返して空白のタブ（`data:` URL）を残し、`goto` の `file:` は `browser_client_page_navigation_invalid` で拒否され、`exec --command "read"` は `browser_client_exec_unsupported` で使えませんでした。`serve-local` の loopback URL は同じページに `goto` で開け、通常の `snapshot` で `<sessionId> / <roundId>` の1行を完全一致で確認でき、同じファイルを次のラウンドに更新して `reload` すると表示が変わり、古いラウンドの行は通らなくなりました。終了時は、自分が開いたページだけを `tab close` し、`serve-local` を停止しました。ペアではない（同じ host の）Orca の構成は、確認していません。
 
