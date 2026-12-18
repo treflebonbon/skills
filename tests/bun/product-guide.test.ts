@@ -2446,3 +2446,23 @@ test("見た目の規則: 接続線の交差を生成時に報告する", () => 
   expect(r.r.code).toBe(0);
   expect(r.r.err).toContain("交差");
 });
+
+test("見た目の規則: 初期状態は色ではなく二重の枠で区別される", () => {
+  const m = withFeatures((_f, i) =>
+    i === 0
+      ? {
+          states: {
+            initial: "下書き",
+            names: ["下書き", "申請済み"],
+            transitions: [
+              { from: "下書き", to: "申請済み", operation: "申請する", evidence: ["E1"] },
+            ],
+          },
+          statesCaption: "この図は、下書きから申請済みへの移り方を示します。",
+        }
+      : {},
+  );
+  const g = generate(m, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text.match(/<rect class="initial"/g)).toHaveLength(1);
+});

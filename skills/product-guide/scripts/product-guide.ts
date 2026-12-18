@@ -810,7 +810,7 @@ function validate(input: Json): {
     if (text === undefined) return visual(`${path}: ${why}を 1 文で書いてください`);
     if (
       text.split(/[。！？!?\n]/).filter((x) => x.trim()).length !== 1 ||
-      !/[。！？]$/.test(text.trim())
+      !/[。！？!?]$/.test(text.trim())
     )
       visual(`${path}: 1 文で、句点で終えて書いてください`);
   };
@@ -1753,6 +1753,8 @@ function defineTerms(html: string, glossary: View["glossary"]) {
 }
 
 async function render(v: View): Promise<string> {
+  drawn.nodes = [];
+  drawn.edges = [];
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
   // 文字列（機能名・識別子）と分離し、public の漏洩検査と短い識別子の衝突を起こさない。
   // group を持つ flow だけ ELK.js（非同期）、それ以外は Dagre で配置する。
