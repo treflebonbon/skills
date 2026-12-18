@@ -9,7 +9,7 @@ status: accepted
 2 つのモデルには、事実が重なる部分と、それぞれにしかない部分がある。重なるのは、機能の条件・制約・ストーリーと、業務ルール・代表例・用語。`studio` にしかないのは、編集往復、3 層のグラフ、検証方針。`product-guide` にしかないのは、版の比較、食い違い、判断図、状態遷移図、提供状況。重なる事実と根拠を**共通コア**に集め、形式ごとの固有部分は別の層に置く。コアの全項目は 2 つの軸を持つ。
 
 - **根拠区分**: `code-verified` / `approved-decision` / `inferred` / `unverified`。`studio` の `origin` は読み替える（`code`→`code-verified`、`agreement`→`approved-decision`、`inference`→`inferred`、`proposal`→`unverified`）。
-- **提案区分**: 現行・提案。`models.proposed` の項目は提案、`models.current` の項目は現行になる。合意済みの提案は、根拠区分 `approved-decision` ＋ 提案区分「提案」で表す。`studio` の `retired`（渡した版から消した案の編集往復用の記録）は共通コアに入れず、`studio` の層に残す。
+- **提案区分**: 現行・提案。`models.current` の項目は現行になる。`models.proposed` の項目は、同じ ID の `models.current` の項目と内容が同一なら現行（変更のないコピー）、内容が異なるか `models.current` に同じ ID がなければ提案になる。格納先だけでは分類しない。合意済みの提案は、根拠区分 `approved-decision` ＋ 提案区分「提案」で表す。`studio` の `retired`（渡した版から消した案の編集往復用の記録）は共通コアに入れず、`studio` の層に残す。
 
 `wiki` の出力は現行のままにする。提供状況が提案の機能は、別枠の節に出す。`document` は、本文を現行の項目だけにし、提案は巻末の独立した節「提案（未提供）」に平文で出す。推測と未確認は、ADR 0010 のとおり巻末の「確認できていない事項」へ回す。ADR 0010 の方針（`public` の出力に根拠を出さない、図は SVG だけ、script と外部通信なし、内部情報の走査）は `document` にも適用する。`document` に `internal` の付録は作らない。`document` の受入条件は、承認済み判断かコードで確認した事実に基づく代表例だけから作り、ないものは「未確定」と出す。
 
