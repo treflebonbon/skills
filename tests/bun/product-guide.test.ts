@@ -2466,3 +2466,22 @@ test("見た目の規則: 初期状態は色ではなく二重の枠で区別さ
   expect(g.r.code).toBe(0);
   expect(g.text.match(/<rect class="initial"/g)).toHaveLength(1);
 });
+
+test("見た目の規則: キャプションの $& は文字のまま出る", () => {
+  const m = withFeatures((_f, i) => (i === 0 ? { flowCaption: "この図は $& を示します。" } : {}));
+  const g = generate(m, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toContain("<figcaption>この図は $&amp; を示します。</figcaption>");
+});
+
+test("見た目の規則: 用語は実体参照の中には一致せず、実際の初出に意味が添わる", () => {
+  const m = visualModel({
+    summary: "A&B を確認し、amp を使います。",
+    glossary: [{ term: "amp", meaning: "電流の単位" }],
+  });
+  const g = generate(m, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toContain(
+    'A&amp;B を確認し、amp<span class="def">（電流の単位）</span> を使います。',
+  );
+});

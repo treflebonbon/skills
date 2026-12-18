@@ -1711,7 +1711,7 @@ const captioned = (figure: string, custom?: string) =>
   custom
     ? figure.replace(
         /<figcaption>[\s\S]*?<\/figcaption>/,
-        `<figcaption>${esc(custom)}</figcaption>`,
+        () => `<figcaption>${esc(custom)}</figcaption>`,
       )
     : figure;
 
@@ -1735,19 +1735,27 @@ function defineTerms(html: string, glossary: View["glossary"]) {
         return tok;
       }
       if (skip > 0 || at >= glossaryAt) return tok;
+      // 実体参照（&amp; など）の中に一致させないため、復号した文字列で照合し、出すときにエスケープする。
+      let rest = tok
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, "&");
       let out = "";
-      for (let rest = tok; rest;) {
+      let found = false;
+      while (rest) {
         const next = terms
-          .filter((t) => !done.has(t.term) && rest.includes(esc(t.term)))
-          .map((t) => ({ t, i: rest.indexOf(esc(t.term)) }))
+          .filter((t) => !done.has(t.term) && rest.includes(t.term))
+          .map((t) => ({ t, i: rest.indexOf(t.term) }))
           .sort((a, b) => a.i - b.i)[0];
-        if (!next) return out + rest;
-        const word = esc(next.t.term);
+        if (!next) break;
+        found = true;
         done.add(next.t.term);
-        out += `${rest.slice(0, next.i)}${word}<span class="def">（${esc(next.t.meaning)}）</span>`;
-        rest = rest.slice(next.i + word.length);
+        out += `${esc(rest.slice(0, next.i))}${esc(next.t.term)}<span class="def">（${esc(next.t.meaning)}）</span>`;
+        rest = rest.slice(next.i + next.t.term.length);
       }
-      return out;
+      return found ? out + esc(rest) : tok;
     })
     .join("");
 }
