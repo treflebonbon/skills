@@ -20,8 +20,8 @@ test("#334の生成器と#335の関数フロー層が出した実際のモデル
   // from typing MODULE/EXTERNAL nodes by hand.
   assert.deepEqual(architecture.nodes.map((n) => n.data.label).toSorted(), [
     "effect",
-    "skills/domain-modeling-studio/tests/fixtures/effect-checkout.ts.fixture",
-    "skills/domain-modeling-studio/tests/fixtures/rust-checkout.rs.fixture",
+    "skills/product-guide/studio/tests/fixtures/effect-checkout.ts.fixture",
+    "skills/product-guide/studio/tests/fixtures/rust-checkout.rs.fixture",
   ]);
   assert.ok(architecture.edges.length > 0);
 

@@ -199,13 +199,13 @@ jobs:
           persist-credentials: false
       - name: 同梱テンプレートが src から再生成した内容と一致することを確認
         run: |
-          node skills/domain-modeling-studio/scripts/build.mjs
-          git diff --exit-code -- skills/domain-modeling-studio/dist
+          node skills/product-guide/studio/scripts/build.mjs
+          git diff --exit-code -- skills/product-guide/studio/dist
       - name: Node suite
-        run: npm --prefix skills/domain-modeling-studio test
+        run: npm --prefix skills/product-guide/studio test
       - name: browser workflow
         timeout-minutes: 5
-        run: npm --prefix skills/domain-modeling-studio run test:browser
+        run: npm --prefix skills/product-guide/studio run test:browser
 
   ui-grill-with-docs:
     name: ui-grill-with-docs の質問シート browser 検査

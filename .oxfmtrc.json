@@ -1,3 +1,3 @@
 {
-  "ignorePatterns": ["skills/domain-modeling-studio/dist/**", "**/vendor/**"]
+  "ignorePatterns": ["skills/product-guide/studio/dist/**", "**/vendor/**"]
 }

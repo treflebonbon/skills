@@ -82,13 +82,13 @@ test("test_skill_payload_does_not_require_dotfiles_installation_paths", () => {
 });
 
 test("test_skill_resources_resolve_from_their_markdown_files", () =>
-  links(["ui-grill-with-docs", "domain-modeling-studio"], /^(https?:\/\/|#|mailto:)/));
+  links(["ui-grill-with-docs", "product-guide"], /^(https?:\/\/|#|mailto:)/));
 test("test_studio_render_cli_loads_its_template_and_writes_outside_the_payload", () =>
   temporary((directory) => {
     const model = resolve(directory, "model.json"),
       output = resolve(directory, "review.html");
     const fixture = pathToFileURL(
-      resolve(root, "skills/domain-modeling-studio/tests/fixture.mjs"),
+      resolve(root, "skills/product-guide/studio/tests/fixture.mjs"),
     ).href;
     const program =
       "import { example } from " +
@@ -98,7 +98,7 @@ test("test_studio_render_cli_loads_its_template_and_writes_outside_the_payload",
       ", JSON.stringify(example()));";
     for (const args of [
       ["--input-type=module", "-e", program],
-      [resolve(root, "skills/domain-modeling-studio/scripts/render.mjs"), model, output],
+      [resolve(root, "skills/product-guide/studio/scripts/render.mjs"), model, output],
     ]) {
       const result = spawnSync("node", args, { cwd: directory, encoding: "utf8", timeout: 30_000 });
       expect(result.status, result.stderr).toBe(0);
@@ -107,10 +107,10 @@ test("test_studio_render_cli_loads_its_template_and_writes_outside_the_payload",
     const rendered = fs.readFileSync(output, "utf8");
     expect(rendered).toContain('id="studio-document"');
     expect(rendered).toContain('"sessionId":"example-session"');
-    expect(fs.existsSync(resolve(root, "skills/domain-modeling-studio/review.html"))).toBe(false);
+    expect(fs.existsSync(resolve(root, "skills/product-guide/studio/review.html"))).toBe(false);
   }));
 test("test_studio_build_and_third_party_license_are_packaged", () => {
-  const prefix = "skills/domain-modeling-studio/";
+  const prefix = "skills/product-guide/studio/";
   for (const path of [
     "package.json",
     "package-lock.json",

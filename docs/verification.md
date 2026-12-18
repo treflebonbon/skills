@@ -57,7 +57,7 @@ raw 専用 C launcher の正常起動、launcher 単独の SIGKILL、および�
 
 CI の `typescript-evidence` は Bun 1.4.4 と `ast-grep 0.42.1` で `tests/helpers/rop-typescript-evidence.test.ts` を実行し、別の Bun 1.2.14 ジョブで `unavailable` による拒否を確認します。旧版 job のドライバーだけは明示的な設定無効化付きで旧 Bun から直接実行し、共用 runner の最低版チェックとは区別します。対応版では実物の `ast-grep` の版を先に確認するため、ツール不足で native テストがスキップされた結果を成功扱いしません。旧版の拒否テストは専用ジョブで必ず実行します。
 
-CI の `domain-modeling-studio` は、`scripts/build.mjs` で再生成したテンプレートが commit 済みの `dist/` と一致することを確かめ、Node suite と browser workflow（`npm --prefix skills/domain-modeling-studio run test:browser`）を実行します。browser workflow は lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使います。
+CI の `domain-modeling-studio` は、`scripts/build.mjs` で再生成したテンプレートが commit 済みの `dist/` と一致することを確かめ、Node suite と browser workflow（`npm --prefix skills/product-guide/studio run test:browser`）を実行します。browser workflow は lock に固定した Playwright とその Chromium を一時ディレクトリへ導入して使います。
 
 Orca の内部 browser で質問シートを開く手順は、2026-12-11 に実機で確認しました（Linux WSL2 上の Orca、ブラウザはペアのデスクトップ側で表示）。`tab create --url file://…` は成功を返して空白のタブ（`data:` URL）を残し、`goto` の `file:` は `browser_client_page_navigation_invalid` で拒否され、`exec --command "read"` は `browser_client_exec_unsupported` で使えませんでした。`serve-local` の loopback URL は同じページに `goto` で開け、通常の `snapshot` で `<sessionId> / <roundId>` の1行を完全一致で確認でき、同じファイルを次のラウンドに更新して `reload` すると表示が変わり、古いラウンドの行は通らなくなりました。終了時は、自分が開いたページだけを `tab close` し、`serve-local` を停止しました。ペアではない（同じ host の）Orca の構成は、確認していません。
 
@@ -126,7 +126,7 @@ package／一般 skill の契約、TypeScript evidence ドライバーと dogfoo
 
 他のシェルファイルは対象外です。そのうち次の Bats 4 ファイルは、`.editorconfig` の `indent_size = 2` で `shfmt -l` に差分が出ることを確認しました。対象へ足すときは、先に整形を揃えます。`devshell-env`、`isolated-github`、`raw-codex-integration`、`secret-isolation-worktree`。他の対象外のファイルは、差分の有無を確認していません。
 
-`npm test` は Bun CLI の型検査・`tests/bun/` の Bun suite、dogfood / domain-modeling-studio / WSL2 browser package の Node suite、`pr-screenshots` のコメント添付・Dogfood・WSL2 browser package・raw Codex の Bats fixture、および公開 `tests/*.bats` と `tests/cli/*.bats` を実行します。通常 suite は実 browser suite を起動しません。`npm run test:plugin-cli` は3 CLI すべてを要求する install smoke test で、モデルを呼ぶ実 session の証拠にはなりません。
+`npm test` は Bun CLI の型検査・`tests/bun/` の Bun suite、dogfood / product-guide の studio 形式 / WSL2 browser package の Node suite、`pr-screenshots` のコメント添付・Dogfood・WSL2 browser package・raw Codex の Bats fixture、および公開 `tests/*.bats` と `tests/cli/*.bats` を実行します。通常 suite は実 browser suite を起動しません。`npm run test:plugin-cli` は3 CLI すべてを要求する install smoke test で、モデルを呼ぶ実 session の証拠にはなりません。
 
 raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#必要な環境)を満たすホストで実行します。実行前に次の 3 点を用意します。fixture は raw 入口を分離した `HOME` で起動しますが、native cache の場所は `HOME` を差し替える前にホストの値（`TREFLEBONBON_FILE_SAFETY_DIR`、`XDG_CACHE_HOME`、`~/.cache` の順）で決めて引き継ぎます。前提が欠けている場合は、fixture が不足している項目と準備方法を表示して失敗します。skip による成功扱いにはしません。
 

@@ -6,7 +6,7 @@ import corpus from "../fixtures/quality-python.json";
 
 const script = resolve(
   import.meta.dir,
-  "../../skills/domain-modeling-studio/scripts/extract-typescript.ts",
+  "../../skills/product-guide/studio/scripts/extract-typescript.ts",
 );
 const native = !!Bun.which("ast-grep");
 const oldBun = process.env.TYPESCRIPT_EVIDENCE_OLD_BUN;

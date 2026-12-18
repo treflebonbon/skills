@@ -5,9 +5,9 @@
 // drilldown check (real-content.test.mjs, browser-real-content.mjs).
 export const FIXTURE_REVISION = "0".repeat(40);
 export const TS_PATH =
-  "skills/domain-modeling-studio/tests/fixtures/effect-checkout.ts.fixture";
+  "skills/product-guide/studio/tests/fixtures/effect-checkout.ts.fixture";
 export const RS_PATH =
-  "skills/domain-modeling-studio/tests/fixtures/rust-checkout.rs.fixture";
+  "skills/product-guide/studio/tests/fixtures/rust-checkout.rs.fixture";
 
 export const flowNode = (id, kind, extra = {}) => ({
   data: { evidence: [], kind, label: id, origin: "inference", ...extra },

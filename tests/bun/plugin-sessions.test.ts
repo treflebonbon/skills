@@ -86,7 +86,8 @@ test("CLI help と省略形を維持し、空の出力先は cwd の payload と
       expect(result.status, result.stderr.toString()).toBe(0);
       const previous = Buffer.from(encoded, "base64")
         .toString()
-        .replaceAll("plugin_sessions.py", "plugin-sessions");
+        .replaceAll("plugin_sessions.py", "plugin-sessions")
+        .replaceAll("domain-modeling-studio,", "");
       expect(result.stdout.toString()).toBe(
         mode === "run" ? previous.replaceAll("{dogfood,", "{delete-comment,dogfood,") : previous,
       );
@@ -199,9 +200,11 @@ function snapshot(directory: string) {
 
 function withDeleteCommentCases(stdout: string): string {
   const summary = JSON.parse(stdout);
-  summary.cases = summary.cases.flatMap((entry: { skill: string }) =>
-    entry.skill === "dogfood" ? [{ ...entry, skill: "delete-comment" }, entry] : [entry],
-  );
+  summary.cases = summary.cases
+    .filter((entry: { skill: string }) => entry.skill !== "domain-modeling-studio")
+    .flatMap((entry: { skill: string }) =>
+      entry.skill === "dogfood" ? [{ ...entry, skill: "delete-comment" }, entry] : [entry],
+    );
   summary.expected = summary.cases.length;
   return JSON.stringify(summary, null, 2) + "\n";
 }
@@ -337,8 +340,11 @@ if(call.hang)setInterval(()=>{},1000);else if(call.status<0)process.kill(process
         stdout = withDeleteCommentCases(stdout);
         for (const runtime of ["claude", "codex", "agy"]) {
           const first = runtime + "/dogfood: unconfirmed\n";
-          stderr = stderr.replace(first, runtime + "/delete-comment: unconfirmed\n" + first);
+          stderr = stderr
+            .replace(runtime + "/domain-modeling-studio: unconfirmed\n", "")
+            .replace(first, runtime + "/delete-comment: unconfirmed\n" + first);
           for (const suffix of ["", "/inventory.json", "/result.json"]) {
+            delete expected[runtime + "/domain-modeling-studio" + suffix];
             const previous = expected[runtime + "/dogfood" + suffix]!;
             expected[runtime + "/delete-comment" + suffix] =
               previous.kind === "file"

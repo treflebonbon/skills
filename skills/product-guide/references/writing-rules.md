@@ -1,6 +1,6 @@
 # 文書規則
 
-利用ガイドの文章に課す書き方の規則。ASD-STE100 の考え方を日本語に置き換えたもので、規格そのものではない。`domain-modeling-studio` の [writing-style](../../domain-modeling-studio/references/writing-style.md) と、一文一義・一概念一語・曖昧語の禁止は共通で、差分は「根拠区分を文言に出さない」点である（ここでは根拠区分を本文に書かない）。
+利用ガイドの文章に課す書き方の規則。ASD-STE100 の考え方を日本語に置き換えたもので、規格そのものではない。`studio` 形式の [writing-style](../studio/references/writing-style.md) と、一文一義・一概念一語・曖昧語の禁止は共通で、差分は「根拠区分を文言に出さない」点である（ここでは根拠区分を本文に書かない）。
 
 ## 規則と検査の対応
 

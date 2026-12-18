@@ -3,7 +3,7 @@
 TypeScript Effect では、対象範囲の入口ファイルと必要なローカル呼び出し先を選び、Bun 1.4.4 以上で次の helper を実行します。skill のパスは現在の runtime で解決してください。`--repo-root` は調査対象の repository を指定します。
 
 ```bash
-bun run --config=/dev/null --no-env-file <skill-directory>/scripts/extract-typescript.ts \
+bun run --config=/dev/null --no-env-file <skill-dir>/studio/scripts/extract-typescript.ts \
   --repo-root /absolute/target/repo \
   --output /absolute/target/repo/tmp/rop-entry/evidence.json \
   src/entry.ts src/operations.tsx

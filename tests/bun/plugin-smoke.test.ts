@@ -47,10 +47,11 @@ function run(directory: string, source = root, mode = "success") {
     tape,
     JSON.stringify(
       legacy.calls.map((call) => {
-        if (call.name === "agy" && call.args[1] === "validate")
-          return { ...call, output: call.output.replace('"skills":10', '"skills":11') };
         if (call.name === "claude" && call.args[1] === "details")
-          return { ...call, output: "delete-comment\n" + call.output };
+          return {
+            ...call,
+            output: "delete-comment\n" + call.output.replace("domain-modeling-studio\n", ""),
+          };
         return call;
       }),
     ),
