@@ -51,3 +51,7 @@ plugin_root="$(cd -- "$skill_dir/../.." && pwd -P)"
 - 見た目と閲覧（ネットワーク遮断、折りたたみ、キーボード、印刷）の確認は人手で行う。手順は [検証記録](../../../docs/verification.md) を参照。
 
 依存と対応範囲は[依存関係](dependencies.md)を参照。
+
+## 見た目の規則
+
+新しいモデルは `"writingRules": "2"` を指定し、`overview`（冒頭の要点 3 行まで）と、図ごとの 1 文のキャプション（`flowCaption` など）を書く。9 ノードを超える図の警告が出たら、図を分ける。詳細は [文書規則](writing-rules.md) と [モデル仕様](model.md)。

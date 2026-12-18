@@ -39,7 +39,8 @@ const isDate = (s: string) => {
 
 // 文書規則（references/writing-rules.md）の閾値。ここだけを変える。
 const WRITING = {
-  version: "1",
+  versions: ["1", "2"], // 2 は 1 に、図のキャプションと冒頭の要点（見た目の規則）を加えたもの
+  maxOverview: 3,
   maxSentence: 60,
   vague: ["適宜", "など", "場合がある", "基本的に"],
 };
@@ -66,8 +67,11 @@ function normalized(s: string): { norm: string; at: [number, number][] } {
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // 執筆した文章 1 件を検査して違反の文言を返す。fixed は操作名と用語集の語（原文のまま固定）。
+const PICTURE =
+  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}\u{25A0}-\u{25FF}\u{FE0F}\u{2500}-\u{257F}]|([-=_*#+~|/\\<>])\1{3,}/u;
 function checkProse(text: string, fixed: string[]): string[] {
   const out: string[] = [];
+  if (PICTURE.test(text)) out.push("絵文字か ASCII アート（罫線・記号の連続）があります");
   // 括弧・引用符・識別子の中身は画面の原文として除外する（中の句点でも文を分けない）。
   // 括弧は入れ子でも対応を取り、最も内側から順に外へ取り除く。閉じていない括弧はそのまま残す。
   let prose = text.replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "");
@@ -152,6 +156,9 @@ type Feature = {
   constraints: Claim[];
   actions: Claim[];
   decision?: Decision;
+  flowCaption?: string;
+  statesCaption?: string;
+  decisionCaption?: string;
 };
 type Change = {
   feature: string;
@@ -182,6 +189,8 @@ type Model = {
   features: Feature[];
   writingRules?: string;
   stories?: Story[];
+  storiesCaption?: string;
+  overview: string[];
 };
 // 誰が・何のために・どの機能を使うか。複数の機能にまたがるため、ガイド全体で持つ。
 type Story = { who: string; purpose: string; features: string[]; evidence: string[] };
@@ -256,6 +265,8 @@ function validate(input: Json): {
       "features",
       "writingRules",
       "stories",
+      "storiesCaption",
+      "overview",
     ],
     ["title", "summary", "target", "scope", "evidence", "features"],
   );
@@ -432,6 +443,16 @@ function validate(input: Json): {
     };
   });
   const unconfirmed = strs(root.unconfirmed, "model.unconfirmed", true);
+  const overview = strs(root.overview, "model.overview", true);
+  if (overview.length > WRITING.maxOverview)
+    err(
+      "model.overview",
+      `冒頭の要点は ${WRITING.maxOverview} 行までです（${overview.length} 行）`,
+    );
+  const storiesCaption =
+    root.storiesCaption === undefined
+      ? undefined
+      : str(root.storiesCaption, "model.storiesCaption");
   const conflicts = arr(root.conflicts, "model.conflicts", true).map((v, i) => {
     const p = `model.conflicts[${i}]`;
     const entry =
@@ -615,6 +636,9 @@ function validate(input: Json): {
           "actions",
           "states",
           "decision",
+          "flowCaption",
+          "statesCaption",
+          "decisionCaption",
         ],
         ["name", "purpose", "flow"],
       ) ?? {};
@@ -645,6 +669,10 @@ function validate(input: Json): {
       ...(featureIn.decision !== undefined
         ? { decision: decisionOf(featureIn.decision, `${p}.decision`) }
         : {}),
+      ...(["flowCaption", "statesCaption", "decisionCaption"] as const).reduce(
+        (o, k) => (featureIn[k] === undefined ? o : { ...o, [k]: str(featureIn[k], `${p}.${k}`) }),
+        {},
+      ),
     };
   });
 
@@ -717,13 +745,18 @@ function validate(input: Json): {
   let writingRules: string | undefined;
   if (root.writingRules !== undefined) {
     writingRules = str(root.writingRules, "model.writingRules");
-    if (writingRules && writingRules !== WRITING.version)
-      err("model.writingRules", `規則の版は "${WRITING.version}" のみ対応です`);
+    if (writingRules && !WRITING.versions.includes(writingRules))
+      err(
+        "model.writingRules",
+        `規則の版は ${WRITING.versions.map((x) => `"${x}"`).join(" / ")} のみ対応です`,
+      );
   }
   const fixed = [...glossary.map((g) => g.term), ...features.flatMap((f) => f.operations)];
   const prose: [string, string][] = [
     ["model.title", title],
     ["model.summary", summary],
+    ...overview.map((t, i): [string, string] => [`model.overview[${i}]`, t]),
+    ...(storiesCaption ? [["model.storiesCaption", storiesCaption] as [string, string]] : []),
     ...(["investigated", "notInvestigated"] as const).flatMap((k) =>
       scope[k].map((t, i): [string, string] => [`model.scope.${k}[${i}]`, t]),
     ),
@@ -745,6 +778,9 @@ function validate(input: Json): {
     ]),
     ...features.flatMap((f, i): [string, string][] => [
       [`model.features[${i}].purpose`, f.purpose],
+      ...(["flowCaption", "statesCaption", "decisionCaption"] as const).flatMap(
+        (k): [string, string][] => (f[k] ? [[`model.features[${i}].${k}`, f[k]!]] : []),
+      ),
       ...(["flow", "conditions", "exceptions", "constraints", "actions"] as const).flatMap((k) =>
         f[k].map((c, j): [string, string] => [`model.features[${i}].${k}[${j}]`, c.text]),
       ),
@@ -764,6 +800,30 @@ function validate(input: Json): {
     if (writingRules) errors.push(msg);
     else warnings.push(`警告 ${msg}`);
   });
+  // 見た目の規則（版 2）。版が 1 以下のモデルは、従来どおり何も言わない。
+  const visual = (msg: string) => {
+    if (writingRules === "2") errors.push(msg);
+  };
+  if (!overview.length)
+    visual("model.overview: 冒頭の「このガイドでわかること」を 1〜3 行で書いてください");
+  const oneSentence = (path: string, text: string | undefined, why: string) => {
+    if (text === undefined) return visual(`${path}: ${why}を 1 文で書いてください`);
+    if (
+      text.split(/[。！？!?\n]/).filter((x) => x.trim()).length !== 1 ||
+      !/[。！？]$/.test(text.trim())
+    )
+      visual(`${path}: 1 文で、句点で終えて書いてください`);
+  };
+  features.forEach((f, i) => {
+    const p = `model.features[${i}]`;
+    oneSentence(`${p}.flowCaption`, f.flowCaption, "流れ図が主張すること");
+    if (f.states) oneSentence(`${p}.statesCaption`, f.statesCaption, "状態遷移図が主張すること");
+    if (f.decision) oneSentence(`${p}.decisionCaption`, f.decisionCaption, "判断図が主張すること");
+    if (!f.states && f.statesCaption) visual(`${p}.statesCaption: 状態遷移図がありません`);
+    if (!f.decision && f.decisionCaption) visual(`${p}.decisionCaption: 判断図がありません`);
+  });
+  if (stories.length)
+    oneSentence("model.storiesCaption", storiesCaption, "ストーリー図が主張すること");
   for (const [path, text] of prose)
     for (const msg of checkProse(text, fixed))
       (writingRules ? errors : warnings).push(`${writingRules ? "" : "警告 "}${path}: ${msg}`);
@@ -786,6 +846,8 @@ function validate(input: Json): {
       features,
       writingRules,
       ...(root.stories !== undefined ? { stories } : {}),
+      ...(storiesCaption ? { storiesCaption } : {}),
+      overview,
     },
   };
 }
@@ -923,6 +985,9 @@ function project(m: Model, audience: Audience) {
       held: held.has(f.name),
       states: f.states && statesView(f.name, f.states),
       decision: decision(f, held.has(f.name)),
+      flowCaption: f.flowCaption,
+      statesCaption: f.statesCaption,
+      decisionCaption: f.decisionCaption,
     };
   };
   const actionOf = (x: Change) => (held.has(x.feature) ? HELD_ACTION : x.action);
@@ -965,6 +1030,8 @@ function project(m: Model, audience: Audience) {
     audience,
     title: m.title,
     summary: m.summary,
+    overview: m.overview,
+    storiesCaption: m.storiesCaption,
     version: release(m.target),
     ...(m.baseline ? { baseline: release(m.baseline) } : {}),
     changes,
@@ -1072,7 +1139,7 @@ section:target>:is(h2,h3) a{text-decoration-thickness:.14em}
 details{margin:.25rem 0 .75rem}summary{cursor:pointer}ol,ul{padding-left:1.5rem}code{font-family:ui-monospace,monospace}
 section[id],h2,h3{scroll-margin-top:1rem}
 .skip{position:absolute;left:-999px}.skip:focus{left:1rem;top:1rem;background:var(--bg);padding:.25rem .5rem;z-index:2}
-.box>strong:first-child{display:block}.box>strong:first-child::before{content:"\\26A0 "}
+.box>strong:first-child{display:block}.def{color:var(--muted)}
 main:focus{outline:none}
 nav li{margin-block:.375rem;line-height:1.55}
 @media screen and (min-width:88rem){nav{position:fixed;top:2rem;left:max(1.25rem,calc(50% - 38rem));width:14rem;max-height:calc(100vh - 4rem);overflow:auto;font-size:.9375rem}nav h2{margin-top:0;font-size:1.1rem}}
@@ -1141,6 +1208,7 @@ function nodeSvg(
   pos: { x: number; y: number; width: number; height: number },
 ) {
   const [x, y, w, h] = [pos.x, pos.y, pos.width, pos.height].map((v) => num(name, v));
+  drawn.nodes.push({ x, y, width: w, height: h });
   const texts = box.body
     .map(
       (l, j) => `<text x="${num(name, x + 12)}" y="${num(name, y + 24 + j * 20)}">${esc(l)}</text>`,
@@ -1154,6 +1222,7 @@ function nodeSvg(
 }
 
 function edgeSvg(name: string, p: { x: number; y: number }[]) {
+  drawn.edges.push(p);
   const [prev, tip] = [p[p.length - 2], p[p.length - 1]];
   const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
   const wing = (d: number) =>
@@ -1174,6 +1243,37 @@ const KINDS = {
 type DiagramKind = keyof typeof KINDS;
 type Box4 = { x: number; y: number; width: number; height: number };
 
+// 見た目の規則: 図ごとの検査。ノード数・枠の重なり・矢印の交差は、図を組み立てるときに集め、図の枠で検査する。
+const MAX_READABLE_NODES = 9;
+const figureWarnings: string[] = [];
+const drawn: { nodes: Box4[]; edges: { x: number; y: number }[][] } = { nodes: [], edges: [] };
+const turn = (a: { x: number; y: number }, b: typeof a, c: typeof a) =>
+  Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+const crosses = (p: { x: number; y: number }[], q: typeof p) =>
+  p.slice(1).some((p1, i) =>
+    q.slice(1).some((q1, j) => {
+      const [p0, q0] = [p[i], q[j]];
+      return turn(p0, p1, q0) * turn(p0, p1, q1) < 0 && turn(q0, q1, p0) * turn(q0, q1, p1) < 0;
+    }),
+  );
+const overlaps = (a: Box4, b: Box4) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+function checkFigure(label: string) {
+  const { nodes, edges } = drawn;
+  const warn = (msg: string) => figureWarnings.push(`警告 ${label}: ${msg}`);
+  if (nodes.length > MAX_READABLE_NODES)
+    warn(
+      `${MAX_READABLE_NODES} ノードを超えています（${nodes.length} ノード）。図を分けてください`,
+    );
+  const pairs = <T>(xs: T[]) => xs.flatMap((a, i) => xs.slice(i + 1).map((b): [T, T] => [a, b]));
+  const hit = pairs(nodes).filter(([a, b]) => overlaps(a, b)).length;
+  if (hit) warn(`ノードの枠が重なっています（${hit} 組）`);
+  const cross = pairs(edges).filter(([a, b]) => crosses(a, b)).length;
+  if (cross) warn(`矢印が交差しています（${cross} 組）`);
+  drawn.nodes = [];
+  drawn.edges = [];
+}
+
 // 図の枠。外形（viewBox）は呼び出し側が全ノード・辺・ラベルから計算して渡す。alt は図と同じ内容の
 // 文章か表の HTML で、図の直後に併記する（流れ図は本文の手順リストが担うので渡さない）。
 function figureSvg(
@@ -1187,6 +1287,7 @@ function figureSvg(
 ) {
   const [x, y, W, H] = [size.x, size.y, size.width, size.height].map((v) => num(name, v));
   const readout = `${esc(name)}の${KINDS[kind]}`;
+  checkFigure(`図「${readout}」`);
   return (
     `<figure class="flow"><div class="diagram" tabindex="0" role="region" aria-label="${readout}（スクロールできます）">` +
     `<svg role="img" aria-labelledby="${id}-title" viewBox="${x} ${y} ${W} ${H}" width="${W}" height="${H}" font-size="${PX}">` +
@@ -1605,6 +1706,52 @@ async function decisionDiagram(
   });
 }
 
+// 作成者が書いた 1 文のキャプションで、自動で作った説明文を置き換える。
+const captioned = (figure: string, custom?: string) =>
+  custom
+    ? figure.replace(
+        /<figcaption>[\s\S]*?<\/figcaption>/,
+        `<figcaption>${esc(custom)}</figcaption>`,
+      )
+    : figure;
+
+// 用語は、本文で最初に現れる所で意味を添える。図・目次・見出し・用語集は除く。
+function defineTerms(html: string, glossary: View["glossary"]) {
+  const terms = [...glossary].sort((a, b) => b.term.length - a.term.length);
+  const done = new Set<string>();
+  const SKIP = /^(svg|nav|h[1-4]|title|style|summary|code|dt|dd)$/;
+  let skip = 0;
+  let glossaryAt = html.indexOf('<section id="glossary"');
+  if (glossaryAt < 0) glossaryAt = html.length;
+  let offset = 0;
+  return html
+    .split(/(<[^>]*>)/)
+    .map((tok) => {
+      const at = offset;
+      offset += tok.length;
+      if (tok.startsWith("<")) {
+        const m = /^<(\/?)([a-z0-9]+)/i.exec(tok);
+        if (m && SKIP.test(m[2]!.toLowerCase())) skip += m[1] ? -1 : 1;
+        return tok;
+      }
+      if (skip > 0 || at >= glossaryAt) return tok;
+      let out = "";
+      for (let rest = tok; rest;) {
+        const next = terms
+          .filter((t) => !done.has(t.term) && rest.includes(esc(t.term)))
+          .map((t) => ({ t, i: rest.indexOf(esc(t.term)) }))
+          .sort((a, b) => a.i - b.i)[0];
+        if (!next) return out + rest;
+        const word = esc(next.t.term);
+        done.add(next.t.term);
+        out += `${rest.slice(0, next.i)}${word}<span class="def">（${esc(next.t.meaning)}）</span>`;
+        rest = rest.slice(next.i + word.length);
+      }
+      return out;
+    })
+    .join("");
+}
+
 async function render(v: View): Promise<string> {
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
   // 文字列（機能名・識別子）と分離し、public の漏洩検査と短い識別子の衝突を起こさない。
@@ -1624,7 +1771,12 @@ async function render(v: View): Promise<string> {
     if (f.decision)
       figures.set(
         f.decision,
-        await decisionDiagram(f.name, f.decision, `dg${figures.size + 1}`, (c) => evidenceHtml(c)),
+        captioned(
+          await decisionDiagram(f.name, f.decision, `dg${figures.size + 1}`, (c) =>
+            evidenceHtml(c),
+          ),
+          f.decisionCaption,
+        ),
       );
     const steps = f.flow.filter((x): x is Exclude<typeof x, typeof GAP> => !("gap" in x));
     // 確認済みの手順の間に外れた手順があれば、完全な順序を示せないので流れ図は出さない。
@@ -1633,9 +1785,12 @@ async function render(v: View): Promise<string> {
     const id = `dg${figures.size + 1}`;
     figures.set(
       f,
-      steps.some((step) => "group" in step)
-        ? await nestedFlowDiagram(f.name, steps, id)
-        : flowDiagram(f.name, steps, id),
+      captioned(
+        steps.some((step) => "group" in step)
+          ? await nestedFlowDiagram(f.name, steps, id)
+          : flowDiagram(f.name, steps, id),
+        f.flowCaption,
+      ),
     );
   }
   // 状態遷移図は、図と同じ内容の遷移表を併記する。内部 ID は st1, st2, ...。
@@ -1648,10 +1803,16 @@ async function render(v: View): Promise<string> {
           `<tr><td>${esc(t.from)}</td><td>${esc(t.operation)}</td><td>${esc(t.to)}</td>${internal ? `<td>${evidenceHtml(t)}</td>` : ""}</tr>`,
       )
       .join("")}</tbody></table>`;
-    stateFigs.set(f, await stateDiagram(f.name, f.states, `st${stateFigs.size + 1}`, table));
+    stateFigs.set(
+      f,
+      captioned(
+        await stateDiagram(f.name, f.states, `st${stateFigs.size + 1}`, table),
+        f.statesCaption,
+      ),
+    );
   }
   const storyHtml = v.stories.length
-    ? `<section id="stories"><h2><a href="#stories">ストーリー</a></h2>${await storyDiagram(v.title, v.stories, "dgs", evidenceHtml)}</section>`
+    ? `<section id="stories"><h2><a href="#stories">ストーリー</a></h2>${captioned(await storyDiagram(v.title, v.stories, "dgs", evidenceHtml), v.storiesCaption)}</section>`
     : "";
   const contents: { id: string; label: string; status?: string }[] = [
     ...(v.baseline ? [{ id: "changes", label: "前回からの変更点" }] : []),
@@ -1668,7 +1829,7 @@ async function render(v: View): Promise<string> {
   ];
   // 目次と飛び先の対応を CSS だけで示す。
   const tocSelectors = contents.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
-  const current = `${tocSelectors.join(",")}{font-weight:700}${tocSelectors.map((x) => `${x}::before`).join(",")}{content:"\\25B6 "}`;
+  const current = `${tocSelectors.join(",")}{font-weight:700;border-left:4px solid var(--accent);padding-left:.4rem}`;
   type F = (typeof v.current)[number];
   type C = Exclude<F["flow"][number], typeof GAP>;
   const list = (tag: "ol" | "ul", items: (C | typeof GAP)[]) =>
@@ -1720,13 +1881,15 @@ async function render(v: View): Promise<string> {
   const notInv = v.scope.notInvestigated.length
     ? `<ul>${v.scope.notInvestigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`
     : "<p>未調査として宣言された機能はありません。</p>";
-  return `<!doctype html>
+  return defineTerms(
+    `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(v.title)}</title><style>${CSS}${current}</style></head>
 <body><a class="skip" href="#main">本文へ移動</a><main id="main" tabindex="-1">
 <header><h1>${esc(v.title)}</h1><p>${esc(v.summary)}</p>
 <p class="muted">対象版: ${ver}${internal && v.version.commit ? ` / コミット <code>${esc(v.version.commit)}</code>` : ""}</p></header>
 ${v.conflicts.length ? `<div class="box" id="conflict-notice"><strong>注意</strong><p>コードと業務判断の食い違いが ${v.conflicts.length} 件あります。詳しくは巻末の<a href="#conflicts">「コードと業務判断の食い違い」</a>を確認してください。</p></div>` : ""}
-<nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>
+${v.overview.length ? `<section id="overview" aria-labelledby="overview-heading"><h2 id="overview-heading">このガイドでわかること</h2><ul>${v.overview.map((o) => `<li>${esc(o)}</li>`).join("")}</ul></section>` : ""}
+${contents.length >= 4 ? `<nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>` : ""}
 ${changes}
 <section id="scope"><h2><a href="#scope">調査範囲</a></h2><h3>調査した機能</h3><ul>${v.scope.investigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul><h3>未調査</h3>${notInv}</section>
 ${storyHtml}
@@ -1735,7 +1898,9 @@ ${conflicts}${proposed}
 <section id="unconfirmed"><h2><a href="#unconfirmed">確認できていない事項</a></h2>${v.unconfirmed.length ? `<ul>${v.unconfirmed.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "<p>なし</p>"}</section>
 <section id="glossary"><h2><a href="#glossary">用語集</a></h2><dl>${v.glossary.map((entry) => `<dt>${esc(entry.term)}</dt><dd>${esc(entry.meaning)}</dd>`).join("")}</dl></section>
 </main></body></html>
-`;
+`,
+    v.glossary,
+  );
 }
 
 // ---- CLI ----
@@ -1781,6 +1946,7 @@ if (command === "validate" && file && rest.length === 0) {
   let html = "";
   try {
     html = await render(view); // 図の配置失敗はここで止め、書込み前なので成果物は残らない。
+    if (figureWarnings.length) console.error(figureWarnings.join("\n"));
   } catch (e) {
     fail(1, (e as Error).message);
   }

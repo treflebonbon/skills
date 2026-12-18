@@ -1109,7 +1109,7 @@ test("区分が混在する主張は、確認した根拠が 1 件でもあれ�
 
 test("承認済み判断だけの主張は確認した事実として本文に残る", () => {
   const { text } = generate(model(), "public");
-  expect(bodyOf(text)).toContain("締め日前に限る。");
+  expect(bodyOf(text)).toContain("前に限る。"); // 用語「締め日」は初出で意味が添わる
   expect(closing(text)).not.toContain("締め日前に限る。");
 });
 
@@ -1191,8 +1191,9 @@ test("文書規則: 版なしは同じ違反でも生成でき、警告が出る
   expect(cli("validate", setup(withSummary(ng61, false)).file).err).toContain("警告");
 });
 
-test("文書規則: 版の値は 1 のみ", () => {
-  expect(cli("validate", setup(model({ writingRules: "2" })).file).code).toBe(1);
+test("文書規則: 版の値は 1 と 2 のみ", () => {
+  expect(cli("validate", setup(model({ writingRules: "3" })).file).code).toBe(1);
+  expect(cli("validate", setup(model({ writingRules: "2" })).file).code).toBe(1); // 版 2 は図のキャプションと冒頭の要点が要る
 });
 
 test("文書規則: 曖昧語は執筆した文章だけで検出する", () => {
@@ -2240,4 +2241,208 @@ test("全体保留でも、未確認の対応は保留中として巻末に残�
     expect(text).not.toContain("金額を確認する。");
     expect(text).toContain("必要な対応は確定していません");
   }
+});
+
+// ---- 見た目の規則（文書規則の版 2） ----
+const VISUAL = {
+  ...STRICT,
+  writingRules: "2",
+  overview: ["請求書の申請の手順がわかります。", "提案中の機能がわかります。"],
+};
+const FLOW_CAPTIONS = [
+  { flowCaption: "この図は、申請から通知までの順序を示します。" },
+  { flowCaption: "この図は、提案中の自動仕訳の順序を示します。" },
+];
+function visualModel(patch: Record<string, unknown> = {}) {
+  const m = model(VISUAL);
+  return {
+    ...m,
+    features: m.features.map((f, i) => ({ ...f, ...FLOW_CAPTIONS[i] })),
+    ...patch,
+  };
+}
+const withFeatures = (
+  fn: (f: ReturnType<typeof model>["features"][number], i: number) => object,
+) => {
+  const m = visualModel();
+  return { ...m, features: m.features.map((f, i) => ({ ...f, ...fn(f, i) })) };
+};
+const noCaption = () => {
+  const m = visualModel();
+  return {
+    ...m,
+    features: m.features.map(({ flowCaption: _c, ...f }: Record<string, unknown>) => f),
+  };
+};
+
+test("見た目の規則: 版 2 の完全なモデルは通り、生成できる", () => {
+  expect(cli("validate", setup(visualModel()).file).code).toBe(0);
+  expect(generate(visualModel(), "public").r.code).toBe(0);
+});
+
+test("見た目の規則: 図のキャプションがないと、版 2 ではエラー、版 1 以下では何も言わない", () => {
+  const strict = cli("validate", setup(noCaption()).file);
+  expect(strict.code).toBe(1);
+  expect(strict.err).toContain("flowCaption");
+  const loose = cli("validate", setup(model()).file);
+  expect(loose.code).toBe(0);
+  expect(loose.err).not.toContain("flowCaption");
+});
+
+test("見た目の規則: キャプションは 1 文で、作成者の文が図に出る", () => {
+  const two = withFeatures((_f, i) =>
+    i === 0 ? { flowCaption: "この図は流れです。順に進みます。" } : {},
+  );
+  const r = cli("validate", setup(two).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("1 文");
+  const g = generate(visualModel(), "public");
+  expect(g.text).toContain("<figcaption>この図は、申請から通知までの順序を示します。</figcaption>");
+});
+
+test("見た目の規則: 状態遷移図・判断図・ストーリー図にもキャプションが要る", () => {
+  const states = withFeatures((_f, i) =>
+    i === 0
+      ? {
+          states: {
+            initial: "下書き",
+            names: ["下書き", "申請済み"],
+            transitions: [
+              { from: "下書き", to: "申請済み", operation: "申請する", evidence: ["E1"] },
+            ],
+          },
+        }
+      : {},
+  );
+  const r = cli("validate", setup(states).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("statesCaption");
+  const decision = withFeatures((_f, i) =>
+    i === 0
+      ? {
+          decision: {
+            start: "r1",
+            nodes: [{ id: "r1", result: { text: "金額を確認する。", evidence: ["E1"] } }],
+          },
+        }
+      : {},
+  );
+  expect(cli("validate", setup(decision).file).err).toContain("decisionCaption");
+  const stories = visualModel({
+    stories: [
+      { who: "経理担当者", purpose: "請求書を出す", features: ["請求書の申請"], evidence: ["E1"] },
+    ],
+  });
+  expect(cli("validate", setup(stories).file).err).toContain("storiesCaption");
+});
+
+test("見た目の規則: 冒頭の要点は 3 行以内で、「このガイドでわかること」に出る", () => {
+  const four = visualModel({
+    overview: ["一つ目です。", "二つ目です。", "三つ目です。", "四つ目です。"],
+  });
+  expect(cli("validate", setup(four).file).code).toBe(1);
+  const { overview: _o, ...none } = visualModel() as Record<string, unknown>;
+  const missing = cli("validate", setup(none).file);
+  expect(missing.code).toBe(1);
+  expect(missing.err).toContain("overview");
+  const g = generate(visualModel(), "public");
+  const at = g.text.indexOf("このガイドでわかること");
+  expect(at).toBeGreaterThan(0);
+  expect(at).toBeLessThan(g.text.indexOf("<nav"));
+  expect(g.text).toContain("<li>請求書の申請の手順がわかります。</li>");
+  expect(generate(model(), "public").text).not.toContain("このガイドでわかること");
+});
+
+test("見た目の規則: 目次は 4 節以上のときだけ出る", () => {
+  expect(generate(visualModel(), "public").text).toContain("<nav");
+  const onlyProposed = visualModel({ features: [visualModel().features[1]], conflicts: [] });
+  const g = generate(onlyProposed, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("<nav");
+});
+
+test("見た目の規則: 用語は本文の初出で 1 回だけ定義される", () => {
+  const m = withFeatures((_f, i) =>
+    i === 0
+      ? {
+          conditions: [
+            { text: "締め日前に限る。", evidence: ["E2"] },
+            { text: "締め日を過ぎると受け付けない。", evidence: ["E2"] },
+          ],
+        }
+      : {},
+  );
+  const g = generate(m, "public");
+  const body = g.text.slice(0, g.text.indexOf('<section id="glossary">'));
+  expect(body.match(/月次の申請受付の終了日/g)).toHaveLength(1);
+  expect(body.indexOf("月次の申請受付の終了日")).toBeGreaterThan(body.indexOf("締め日"));
+  expect(body.indexOf("月次の申請受付の終了日")).toBeLessThan(body.indexOf("締め日を過ぎると"));
+});
+
+test("見た目の規則: 色は無彩色と強調色 1 つ、絵文字と記号の絵を出さない", () => {
+  const g = generate(visualModel(), "internal");
+  const css = g.text.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+  const chromatic = new Set(
+    [...css.matchAll(/#([0-9a-f]{6})\b/gi)]
+      .map((m) => m[1]!.toLowerCase())
+      .filter((h) => !(h.slice(0, 2) === h.slice(2, 4) && h.slice(2, 4) === h.slice(4))),
+  );
+  expect(chromatic.size).toBeLessThanOrEqual(2); // 明るい配色と暗い配色に 1 色ずつ
+  expect(g.text).not.toMatch(/\p{Extended_Pictographic}|[■-◿☀-➿]/u);
+  expect(css).not.toMatch(/\\26A0|\\25B6/i);
+});
+
+test("見た目の規則: 本文の絵文字と ASCII アートは、版 2 ではエラー、版なしでは警告", () => {
+  for (const bad of ["完了しました 🎉", "+----+\n| a  |\n+----+", "┌──┐ の図", "=====取消====="]) {
+    const strict = cli("validate", setup(visualModel({ summary: bad })).file);
+    expect(strict.code).toBe(1);
+    const loose = cli("validate", setup(model({ summary: bad })).file);
+    expect(loose.code).toBe(0);
+    expect(loose.err).toContain("model.summary");
+  }
+});
+
+test("見た目の規則: すべての SVG が role=img と title を持ち、script と外部通信がない", () => {
+  const g = generate(visualModel(), "internal");
+  const svgs = g.text.match(/<svg\b[^>]*>/g) ?? [];
+  expect(svgs.length).toBeGreaterThan(0);
+  for (const tag of svgs) expect(tag).toContain('role="img"');
+  expect((g.text.match(/<svg\b/g) ?? []).length).toBe(
+    (g.text.match(/<svg\b[\s\S]*?<title\b/g) ?? []).length,
+  );
+  expect(g.text).not.toMatch(/<script|https?:\/\//i);
+});
+
+test("見た目の規則: 9 ノードを超える図は警告し、生成は止めない", () => {
+  const steps = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ text: `手順${i + 1}を行う。`, evidence: ["E1"] }));
+  const big = withFeatures((_f, i) => (i === 0 ? { flow: steps(10) } : {}));
+  const r = generate(big, "public");
+  expect(r.r.code).toBe(0);
+  expect(r.r.err).toContain("9 ノード");
+  const ok = withFeatures((_f, i) => (i === 0 ? { flow: steps(9) } : {}));
+  expect(generate(ok, "public").r.err).not.toContain("9 ノード");
+});
+
+test("見た目の規則: 接続線の交差を生成時に報告する", () => {
+  const names = ["a", "b", "c", "x", "y", "z"].map((s) => `状態${s}`);
+  const transitions = ["a", "b", "c"].flatMap((s) =>
+    ["x", "y", "z"].map((t) => ({
+      from: `状態${s}`,
+      to: `状態${t}`,
+      operation: "進む",
+      evidence: ["E1"],
+    })),
+  );
+  const m = withFeatures((_f, i) =>
+    i === 0
+      ? {
+          states: { initial: names[0], names, transitions },
+          statesCaption: "この図は、6 つの状態の移り方を示します。",
+        }
+      : {},
+  );
+  const r = generate(m, "public");
+  expect(r.r.code).toBe(0);
+  expect(r.r.err).toContain("交差");
 });
