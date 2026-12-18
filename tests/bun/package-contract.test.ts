@@ -47,6 +47,12 @@ test("test_product_guide_is_the_format_router_and_the_old_studio_skill_is_gone",
   );
 });
 
+test("test_ci_workflow_points_at_the_moved_studio_directory", () => {
+  const workflow = read(".github/workflows/ci.yml");
+  expect(workflow).not.toContain("skills/domain-modeling-studio");
+  expect(workflow).toContain("skills/product-guide/studio/scripts/build.mjs");
+});
+
 test("test_skill_directories_are_the_exact_public_set", () => {
   const names = fs
     .readdirSync(resolve(root, "skills"))
