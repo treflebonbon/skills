@@ -2,7 +2,6 @@ export type EvidenceKind = "code-verified" | "approved-decision" | "inferred" | 
 export type Proposal = "current" | "proposed";
 export const EVIDENCE_KINDS: readonly EvidenceKind[];
 export const PROPOSALS: readonly Proposal[];
-export const AVAILABILITIES: readonly string[];
 export function evidenceKindOfOrigin(origin: string): EvidenceKind;
 export function proposalOfStudioItem(item: {
   origin: string;

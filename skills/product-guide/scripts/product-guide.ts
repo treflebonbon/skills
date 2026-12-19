@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import dagre from "../vendor/dagre.esm.js"; // 同梱 bundle。node_modules には依存しない（references/dependencies.md）
 import { PROPOSALS, strongestEvidence, validateCore, type Proposal } from "../core/core.mjs"; // 共通コア（references/core.md）
 
-// 区分の定義表。区分を足すときはここだけを直す（型・検証・表示ラベルはここから導く）。
+// 区分の定義表（表示ラベル）。根拠区分の語彙は共通コア（core/core.mjs の EVIDENCE_KINDS）と同じ。区分を足すときは両方を直す。
 const KIND_LABEL = {
   "code-verified": "コードで確認",
   "approved-decision": "承認済み判断",
@@ -203,7 +203,7 @@ const MAX_STORIES = 20;
 const MAX_STORY_FEATURES = 5;
 
 // ---- 共通コア ----
-// wiki のモデルから共通コアを作る。wiki はコアの機能と用語から出る。評価の順序: 検証済みのモデルだけを渡す。
+// wiki のモデルから共通コアを作る。wiki の出力は、このコアの機能と用語から作る。引数は検証済みのモデルだけ（根拠 ID が引けることを前提にする）。
 // 機能の根拠区分は、引用する根拠のうち最も強いもの。用語集は承認済みの出典（GLOSSARY.md）に従うので approved-decision。
 // 業務ルールと代表例は、wiki のモデルにまだないので空（document が使う。references/core.md）。
 function toCore(m: Pick<Model, "features" | "glossary" | "evidence">) {

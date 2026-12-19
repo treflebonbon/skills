@@ -4,7 +4,6 @@
 
 export const EVIDENCE_KINDS = ["code-verified", "approved-decision", "inferred", "unverified"];
 export const PROPOSALS = ["current", "proposed"];
-export const AVAILABILITIES = ["available", "in-development", "proposed", "unknown"];
 
 // studio の origin から根拠区分への読み替え。
 const ORIGIN_TO_EVIDENCE = {
