@@ -94,4 +94,4 @@
 - `overview` は、冒頭の「このガイドでわかること」。3 行まで（超えると常にエラー）。`writingRules: "2"` では 1 行以上が必須。
 
 - `proposal`（機能の任意項目）は提案区分。`wiki` では、提供状況が `proposed` の機能だけが `proposed` にでき、提供状況が `proposed` の機能は `current` にできない（どちらも `validate` が拒否する）。仕様は [共通コア](core.md)。
-- `examples`（任意）は代表例。`document` 形式の受入条件になる。`feature` は `features` にある機能名で、`evidence` は対象版の根拠を 1 件以上引く。引く根拠のうち最も強い根拠区分が `code-verified` か `approved-decision` の代表例だけが受入条件に出る。それ以外は受入条件に出さず、巻末の「確認できていない事項」へ回る。`title` は「〜とき」に続けて読める文で書き、`document` は「`title`とき、`expected`」の形で出す。`wiki` は `examples`・`id`・`category`・`audience` を出力に使わない。
+- `examples`（任意）は代表例。`document` 形式の受入条件になる。`feature` は `features` にある機能名で、`evidence` は対象版の根拠を 1 件以上引く。引く根拠がすべて `code-verified` か `approved-decision` の代表例だけが受入条件に出る（推測や未確認が 1 件でも混ざるものは出さない）。提案の機能に付けた代表例は、受入条件にも巻末にも出ない。`document` は `"writingRules": "2"` のモデルだけを受け付ける。それ以外は受入条件に出さず、巻末の「確認できていない事項」へ回る。`title` は「〜とき」に続けて読める文で書き、`document` は「`title`とき、`expected`」の形で出す。`wiki` は `examples`・`id`・`category`・`audience` を出力に使わない。

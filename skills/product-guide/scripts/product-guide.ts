@@ -231,19 +231,18 @@ function toCore(m: Pick<Model, "features" | "glossary" | "evidence" | "examples"
       ...(f.states?.transitions.flatMap((t) => t.evidence) ?? []),
       ...(f.decision?.nodes.flatMap((n) => (n.question ?? n.result)!.evidence) ?? []),
     ].map((id) => kindOf.get(id)!);
+  const features = m.features.map((f) => ({
+    ...f,
+    evidenceKind: strongestEvidence(cited(f)),
+    proposal: f.proposal ?? (f.availability === "proposed" ? "proposed" : ("current" as const)),
+  }));
   return {
-    features: m.features.map((f) => ({
-      ...f,
-      evidenceKind: strongestEvidence(cited(f)),
-      proposal: f.proposal ?? (f.availability === "proposed" ? "proposed" : "current"),
-    })),
+    features,
     rules: [],
     examples: m.examples.map((x) => ({
       ...x,
       evidenceKind: strongestEvidence(x.evidence.map((id) => kindOf.get(id)!)),
-      proposal: (m.features.find((f) => f.name === x.feature)?.availability === "proposed"
-        ? "proposed"
-        : "current") as Proposal,
+      proposal: features.find((f) => f.name === x.feature)!.proposal,
     })),
     terms: m.glossary.map((g) => ({
       ...g,
@@ -976,7 +975,7 @@ const HELD_ACTION =
 const GAP_POINTER = "巻末の「確認できていない事項」を確認してください。";
 const GAP = { text: `ここに確認できていない手順があります。${GAP_POINTER}`, gap: true as const };
 // 出力に渡す項目だけを新しいデータへ写す。public は根拠・コミット ID を含めない。
-function project(m: Model, audience: Audience, format: Format = "wiki") {
+function project(m: Model, audience: Audience, format: Format) {
   const internal = audience === "internal";
   const byId = new Map(m.evidence.map((e) => [e.id, e]));
   const find = (id: string): Evidence => {
@@ -1067,6 +1066,16 @@ function project(m: Model, audience: Audience, format: Format = "wiki") {
           },
     );
   };
+  // 受入条件は、引く根拠がすべて確認した区分（コードで確認・承認済み判断）の代表例だけ。推測や未確認が 1 件でも混ざる
+  // 代表例は受入条件に出さず、巻末へ回す（document だけ。wiki は代表例を使わない）。
+  const acceptance = (name: string) => {
+    const mine = core.examples.filter((x) => x.feature === name);
+    const ok = mine.filter((x) => x.evidence.every((id) => isConfirmed(find(id).kind)));
+    if (format === "document")
+      for (const x of mine.filter((x) => !ok.includes(x)))
+        dropped.push(`代表例「${x.title}」（${name}）: ${x.expected}`);
+    return ok.map(({ id, title, expected }) => ({ id, title, expected }));
+  };
   const feature = (f: Feature) => {
     const claims = (xs: Claim[], label = (x: Claim) => `${f.name}: ${x.text}`) =>
       keep(xs, label).map(claim);
@@ -1109,15 +1118,7 @@ function project(m: Model, audience: Audience, format: Format = "wiki") {
       category: f.category,
       audience: f.audience,
       // 受入条件は、承認済み判断かコードで確認した根拠に基づく代表例だけ。確認できていないものは巻末へ回す（document だけ）。
-      examples: core.examples
-        .filter((x) => x.feature === f.name)
-        .filter(
-          (x) =>
-            isConfirmed(x.evidenceKind) ||
-            (format === "document" &&
-              (dropped.push(`代表例「${x.title}」（${f.name}）: ${x.expected}`), false)),
-        )
-        .map(({ id, title, expected }) => ({ id, title, expected })),
+      examples: acceptance(f.name),
     };
   };
   const actionOf = (x: Change) => (held.has(x.feature) ? HELD_ACTION : x.action);
@@ -1899,7 +1900,7 @@ function defineTerms(html: string, glossary: View["glossary"]) {
     .join("");
 }
 
-async function render(v: View, format: Format = "wiki"): Promise<string> {
+async function render(v: View, format: Format): Promise<string> {
   drawn.nodes = [];
   drawn.edges = [];
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの

@@ -2723,3 +2723,16 @@ test("document: wiki の出力は document の導入で変わらない", () => {
   };
   expect(generate(withFields, "public").text).toBe(generate(m, "public").text);
 });
+
+test("document: 推測が 1 件でも混ざる代表例は、受入条件に出ない", () => {
+  const m = documentModel();
+  const mixed = {
+    ...m,
+    examples: [{ ...m.examples[0]!, evidence: ["E1", "E3"] }],
+  };
+  const g = generateDoc(mixed);
+  expect(g.r.code).toBe(0);
+  const apply = g.text.match(/<section id="feature-1"[\s\S]*?<\/section>/)?.[0] ?? "";
+  expect(apply).toContain("未確定");
+  expect(section(g.text, "unconfirmed")).toContain("締め日前に申請する");
+});
