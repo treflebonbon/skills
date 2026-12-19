@@ -850,3 +850,10 @@ test("更新・リロード・古いバックアップの復元後も使用済�
     );
   }
 });
+
+test("studio は文書規則を機械検査しない。曖昧語や長い文でも文書は有効なまま", async () => {
+  const { validateDocument } = await import("../src/model.mjs");
+  const doc = example();
+  doc.unresolved = ["適宜、確認するなど、基本的にはそうする場合がある。" + "長い文。".repeat(30)];
+  assert.doesNotThrow(() => validateDocument(doc));
+});

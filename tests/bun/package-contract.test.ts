@@ -430,3 +430,26 @@ test("test_repo_owned_executables_never_launch_python", () => {
       expect(python.test(body), "Python launched from " + path).toBe(false);
   }
 });
+
+test("test_writing_rules_have_one_source_and_apply_to_every_format", () => {
+  const rules = read("skills/product-guide/references/writing-rules.md");
+  const studio = read("skills/product-guide/studio/references/writing-style.md");
+  // 正本は writing-rules.md。studio の規則は正本を指し、3 つの共通規則を含む。
+  expect(studio).toContain("../../references/writing-rules.md");
+  for (const text of ["1 文 1 事実", "1 語 1 意味", "曖昧語"]) expect(studio, text).toContain(text);
+  // 適用範囲の表: 3 形式のすべてが並び、共通の 3 規則は全形式に、機械検査は wiki と document だけに掛かる。
+  const matrix = rules.match(/## 適用範囲[\s\S]*?(?=\n## )/)?.[0] ?? "";
+  expect(matrix).not.toBe("");
+  const header = matrix.split("\n").find((l) => l.startsWith("|")) ?? "";
+  for (const format of ["studio", "wiki", "document"]) expect(header, format).toContain(format);
+  const row = (name: string) => matrix.split("\n").find((l) => l.includes(name)) ?? "";
+  for (const name of ["一文一義", "一概念一語", "曖昧語の禁止"])
+    expect(row(name).match(/あり/g)?.length, name).toBe(3);
+  expect(row("機械検査")).toMatch(/なし[\s\S]*あり[\s\S]*あり/);
+  // 根拠区分の語を文言に書く規則は studio だけにある。
+  expect(row("根拠区分の語")).toMatch(/あり[\s\S]*なし[\s\S]*なし/);
+  expect(rules).not.toContain("未検証の改善案");
+  expect(studio).toContain("未検証の改善案");
+  // GLOSSARY は、すべての形式に適用すると言う。
+  expect(read("GLOSSARY.md")).toMatch(/\*\*文書規則\*\*:[\s\S]*すべての\*\*形式\*\*に適用する/);
+});
