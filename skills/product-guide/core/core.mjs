@@ -30,7 +30,8 @@ export function proposalOfStudioItem({ origin, placement, identicalToCurrent = f
 // 複数の根拠を持つ項目は、最も強い根拠区分で代表させる（EVIDENCE_KINDS の先頭ほど強い）。
 export function strongestEvidence(kinds) {
   const rank = kinds.map((k) => EVIDENCE_KINDS.indexOf(k));
-  if (!rank.length || rank.includes(-1)) throw new Error("根拠区分の一覧が空か、未知の値を含みます");
+  if (!rank.length || rank.includes(-1))
+    throw new Error("根拠区分の一覧が空か、未知の値を含みます");
   return EVIDENCE_KINDS[rank.reduce((a, b) => Math.min(a, b))];
 }
 
