@@ -15,7 +15,7 @@ status: accepted
 
 **文書規則**のうち、一文一義・一概念一語・曖昧語の禁止は 3 形式すべてに適用する。根拠区分の語を文言に書く規則は `studio` だけに残し、`validate` による機械検査は `wiki` と `document` だけにする。
 
-導入は 3 段階に分け、それぞれ別の ticket にする。(1) 入口の統合と、旧 `domain-modeling-studio` の削除。この段階で `document` を指定したら「段階 (2) で実装予定」と表示して止まる。実行基盤は分離のまま（`wiki` は Bun、`studio` は Node 20+ と外部の `domain-modeling` skill）にする。(2) 共通コアの導入。`wiki` と `document` をそこから出す。(3) `studio` をコアへ移す。実行基盤の統一は (2)(3) で決める。
+導入は 3 段階に分け、それぞれ別の ticket にする。(1) 入口の統合と、旧 `domain-modeling-studio` の削除。この段階で `document` を指定したら「段階 (2) で実装予定」と表示して止まる。実行基盤は分離のまま（`wiki` は Bun、`studio` は Node 20+ と外部の `domain-modeling` skill）にする。(2) 共通コアの導入。`wiki` と `document` をそこから出す。(3) `studio` の事実をコアで表す。コアを永続化せず、文書から作る射影で足りるとした（ADR 0012）。実行基盤の統一は (2)(3) で決める。
 
 ## 検討した案
 
