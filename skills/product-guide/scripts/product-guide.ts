@@ -68,12 +68,10 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // 執筆した文章 1 件を検査して違反の文言を返す。fixed は操作名と用語集の語（原文のまま固定）。
 const PICTURE =
-  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}\u{25A0}-\u{25FF}\u{FE0F}\u{2500}-\u{257F}]|([-=_*#+~|/\\<>])\1{3,}/u;
-function checkProse(text: string, fixed: string[]): string[] {
-  const out: string[] = [];
-  if (PICTURE.test(text)) out.push("絵文字か ASCII アート（罫線・記号の連続）があります");
-  // 括弧・引用符・識別子の中身は画面の原文として除外する（中の句点でも文を分けない）。
-  // 括弧は入れ子でも対応を取り、最も内側から順に外へ取り除く。閉じていない括弧はそのまま残す。
+  /\p{Emoji_Presentation}|[\u{1F000}-\u{1FAFF}\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}\u{25A0}-\u{25FF}\u{FE0F}\u{2500}-\u{257F}]|([-=_*#+~|/\\<>])\1{3,}/u;
+// 括弧・引用符・識別子の中身は画面の原文として除外する（中の句点でも文を分けない）。
+// 括弧は入れ子でも対応を取り、最も内側から順に外へ取り除く。閉じていない括弧はそのまま残す。
+function unquoted(text: string): string {
   let prose = text.replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "");
   for (let prev = ""; prev !== prose;) {
     prev = prose;
@@ -82,6 +80,11 @@ function checkProse(text: string, fixed: string[]): string[] {
       "",
     );
   }
+  return prose;
+}
+function checkProse(text: string, fixed: string[]): string[] {
+  const out: string[] = [];
+  const prose = unquoted(text);
   const ordered = [...fixed].sort((a, b) => b.length - a.length);
   // 操作名と用語集の語は、長さ・曖昧語の検査の前に取り除く（writing-rules.md）。
   const rest = ordered.reduce((t, f) => t.split(f).join(""), prose);
@@ -809,7 +812,9 @@ function validate(input: Json): {
   const oneSentence = (path: string, text: string | undefined, why: string) => {
     if (text === undefined) return visual(`${path}: ${why}を 1 文で書いてください`);
     if (
-      text.split(/[。！？!?\n]/).filter((x) => x.trim()).length !== 1 ||
+      unquoted(text)
+        .split(/[。！？!?\n]/)
+        .filter((x) => x.trim()).length !== 1 ||
       !/[。！？!?]$/.test(text.trim())
     )
       visual(`${path}: 1 文で、句点で終えて書いてください`);
@@ -824,9 +829,15 @@ function validate(input: Json): {
   });
   if (stories.length)
     oneSentence("model.storiesCaption", storiesCaption, "ストーリー図が主張すること");
-  for (const [path, text] of prose)
+  for (const [path, text] of prose) {
+    // 絵文字と ASCII アートは見た目の規則なので、エラーにするのは版 2 だけ。
+    if (PICTURE.test(text))
+      (writingRules === "2" ? errors : warnings).push(
+        `${writingRules === "2" ? "" : "警告 "}${path}: 絵文字か ASCII アート（罫線・記号の連続）があります`,
+      );
     for (const msg of checkProse(text, fixed))
       (writingRules ? errors : warnings).push(`${writingRules ? "" : "警告 "}${path}: ${msg}`);
+  }
 
   if (errors.length) return { errors, warnings };
   return {
@@ -1715,6 +1726,13 @@ const captioned = (figure: string, custom?: string) =>
       )
     : figure;
 
+// 用語の位置。語の端が英数字なら、別の英単語の途中（paid の id など）には一致させない。
+function termAt(text: string, term: string): number {
+  const before = /^[A-Za-z0-9]/.test(term) ? "(?<![A-Za-z0-9])" : "";
+  const after = /[A-Za-z0-9]$/.test(term) ? "(?![A-Za-z0-9])" : "";
+  return text.search(new RegExp(before + escRe(term) + after));
+}
+
 // 用語は、本文で最初に現れる所で意味を添える。図・目次・見出し・用語集は除く。
 function defineTerms(html: string, glossary: View["glossary"]) {
   const terms = [...glossary].sort((a, b) => b.term.length - a.term.length);
@@ -1746,8 +1764,9 @@ function defineTerms(html: string, glossary: View["glossary"]) {
       let found = false;
       while (rest) {
         const next = terms
-          .filter((t) => !done.has(t.term) && rest.includes(t.term))
-          .map((t) => ({ t, i: rest.indexOf(t.term) }))
+          .filter((t) => !done.has(t.term))
+          .map((t) => ({ t, i: termAt(rest, t.term) }))
+          .filter((x) => x.i >= 0)
           .sort((a, b) => a.i - b.i)[0];
         if (!next) break;
         found = true;

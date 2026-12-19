@@ -2393,7 +2393,14 @@ test("見た目の規則: 色は無彩色と強調色 1 つ、絵文字と記号
 });
 
 test("見た目の規則: 本文の絵文字と ASCII アートは、版 2 ではエラー、版なしでは警告", () => {
-  for (const bad of ["完了しました 🎉", "+----+\n| a  |\n+----+", "┌──┐ の図", "=====取消====="]) {
+  for (const bad of [
+    "完了しました 🎉",
+    "時計 ⌚ を確認する。",
+    "⏰ 締め切り",
+    "+----+\n| a  |\n+----+",
+    "┌──┐ の図",
+    "=====取消=====",
+  ]) {
     const strict = cli("validate", setup(visualModel({ summary: bad })).file);
     expect(strict.code).toBe(1);
     const loose = cli("validate", setup(model({ summary: bad })).file);
@@ -2484,4 +2491,34 @@ test("見た目の規則: 用語は実体参照の中には一致せず、実際
   expect(g.text).toContain(
     'A&amp;B を確認し、amp<span class="def">（電流の単位）</span> を使います。',
   );
+});
+
+test("見た目の規則: 絵文字は版 1 では警告にとどまる", () => {
+  const r = cli(
+    "validate",
+    setup(model({ ...STRICT, writingRules: "1", summary: "完了しました 🎉" })).file,
+  );
+  expect(r.code).toBe(0);
+  expect(r.err).toContain("model.summary");
+});
+
+test("見た目の規則: 引用の中の句点は文数に数えない", () => {
+  const ok = withFeatures((_f, i) =>
+    i === 0 ? { flowCaption: "この図は「完了しました。」までの流れを示します。" } : {},
+  );
+  expect(cli("validate", setup(ok).file).code).toBe(0);
+  const two = withFeatures((_f, i) =>
+    i === 0 ? { flowCaption: "この図は「完了しました。」を示します。続きもあります。" } : {},
+  );
+  expect(cli("validate", setup(two).file).code).toBe(1);
+});
+
+test("見た目の規則: 英数字の用語は別の英単語の途中に一致しない", () => {
+  const m = visualModel({
+    summary: "paid を確認し、id を入力する。",
+    glossary: [{ term: "id", meaning: "識別子" }],
+  });
+  const g = generate(m, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toContain('paid を確認し、id<span class="def">（識別子）</span> を入力する。');
 });
