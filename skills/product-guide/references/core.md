@@ -49,3 +49,7 @@
 ## 実行基盤
 
 コアは依存を持たない素の ESM で、Bun（`wiki` の CLI）と Node 20+（`studio`）の両方から読める。両方から読めることは、`tests/bun/product-guide-core.test.ts` と `studio/tests/core.test.mjs` が検査する。`wiki` と `studio` の生成器は、それぞれの実行基盤のまま分ける。
+
+## studio の文書との対応
+
+`studio` の文書は、`studio/src/to-core.mjs` の `studioToCore` でコアへ射影する。JSON は変えず、ID を保つ。業務ルール・代表例（シナリオ）・用語（用語集）がコアの項目になり、節点と辺は根拠区分と提案区分を付けたグラフ層の項目になる。`retired`・コメント・検証記録・編集往復は `studio` の層に残り、コアに入らない。対応の詳細は [studio のモデル仕様](../studio/references/model.md)にある。
