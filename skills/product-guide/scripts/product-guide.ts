@@ -217,6 +217,10 @@ type Story = { who: string; purpose: string; features: string[]; evidence: strin
 const MAX_STORIES = 20;
 const MAX_STORY_FEATURES = 5;
 
+// 機能 ID。書かなければ、現行の機能の並びの位置から F-001 の形で付ける。
+const featureId = (f: { id?: string }, indexInCurrent: number) =>
+  f.id ?? `F-${String(indexInCurrent + 1).padStart(3, "0")}`;
+
 // ---- 共通コア ----
 // wiki のモデルから共通コアを作る。wiki の出力は、このコアの機能と用語から作る。引数は検証済みのモデルだけ（根拠 ID が引けることを前提にする）。
 // 機能の根拠区分は、引用する根拠のうち最も強いもの。用語集は承認済みの出典（GLOSSARY.md）に従うので approved-decision。
@@ -820,6 +824,16 @@ function validate(input: Json): {
   if (storyEdges > MAX_DIAGRAM_EDGES)
     err("model.stories", `図の辺が ${MAX_DIAGRAM_EDGES} 本を超えます（${storyEdges} 本）`);
 
+  // 機能 ID は、省略時の連番も含めて、現行の機能の間で重複させない（document の機能一覧の列）。
+  const currentFeatures = features.filter((f) => f.availability !== "proposed");
+  const ids = currentFeatures.map(featureId);
+  ids.forEach((id, i) => {
+    if (ids.indexOf(id) !== i)
+      err(
+        `model.features[${features.indexOf(currentFeatures[i]!)}].id`,
+        `機能 ID「${id}」が重複しています（省略した機能には F-001 からの連番が付きます）`,
+      );
+  });
   const exampleIds = new Set<string>();
   const examples = arr(root.examples, "model.examples", true).map((v, i): Example => {
     const p = `model.examples[${i}]`;
@@ -883,6 +897,9 @@ function validate(input: Json): {
     ]),
     ...features.flatMap((f, i): [string, string][] => [
       [`model.features[${i}].purpose`, f.purpose],
+      ...(["category", "audience"] as const).flatMap((k): [string, string][] =>
+        f[k] ? [[`model.features[${i}].${k}`, f[k]!]] : [],
+      ),
       ...(["flowCaption", "statesCaption", "decisionCaption"] as const).flatMap(
         (k): [string, string][] => (f[k] ? [[`model.features[${i}].${k}`, f[k]!]] : []),
       ),
@@ -1068,13 +1085,15 @@ function project(m: Model, audience: Audience, format: Format) {
   };
   // 受入条件は、引く根拠がすべて確認した区分（コードで確認・承認済み判断）の代表例だけ。推測や未確認が 1 件でも混ざる
   // 代表例は受入条件に出さず、巻末へ回す（document だけ。wiki は代表例を使わない）。
+  const featureOf = (name: string) => m.features.find((f) => f.name === name)!;
   const acceptance = (name: string) => {
     const mine = core.examples.filter((x) => x.feature === name);
     const ok = mine.filter((x) => x.evidence.every((id) => isConfirmed(find(id).kind)));
-    if (format === "document")
+    // 提案の機能の代表例は、受入条件にも巻末にも出さない。
+    if (format === "document" && featureOf(name).availability !== "proposed")
       for (const x of mine.filter((x) => !ok.includes(x)))
         dropped.push(`代表例「${x.title}」（${name}）: ${x.expected}`);
-    return ok.map(({ id, title, expected }) => ({ id, title, expected }));
+    return ok.map(({ title, expected }) => ({ title, expected }));
   };
   const feature = (f: Feature) => {
     const claims = (xs: Claim[], label = (x: Claim) => `${f.name}: ${x.text}`) =>
@@ -2051,7 +2070,7 @@ async function render(v: View, format: Format): Promise<string> {
         const change = v.changes.find((c) => c.feature === f.name);
         const diff = !v.baseline ? "比較なし" : change ? STATUS_LABEL[change.status] : "記載なし";
         const cells = [
-          f.id ?? `F-${String(i + 1).padStart(3, "0")}`,
+          featureId(f, i),
           f.category ?? "未分類",
           f.availability === "available" ? f.name : `${f.name}（${AVAIL_LABEL[f.availability]}）`,
           f.purpose,

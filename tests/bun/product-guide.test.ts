@@ -2773,3 +2773,54 @@ test("wiki: document 用の項目は、投影に入らず、走査にも掛か�
   expect(g.r.code).toBe(0);
   expect(g.text).toBe(generate(m, "public").text);
 });
+
+test("document: 機能分類と利用者区分も、文書規則と絵文字の検査を受ける", () => {
+  for (const patch of [{ category: "申請😀" }, { audience: "適宜、担当者など" }]) {
+    const m = documentModel();
+    const bad = { ...m, features: m.features.map((f, i) => (i === 0 ? { ...f, ...patch } : f)) };
+    const r = cli("validate", setup(bad).file);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("model.features[0].");
+  }
+});
+
+test("document: 提案の機能の代表例は、受入条件にも巻末にも出ない", () => {
+  const m = documentModel();
+  const g = generateDoc({
+    ...m,
+    examples: [
+      ...m.examples,
+      {
+        id: "X9",
+        feature: "自動仕訳",
+        title: "自動で仕訳するとき",
+        expected: "仕訳が作られる。",
+        evidence: ["E3"],
+      },
+    ],
+  });
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("自動で仕訳するとき");
+});
+
+test("document: 代表例の ID は公開の投影に出ず、短縮コミットに似た ID でも拒否されない", () => {
+  const m = documentModel();
+  const g = generateDoc({
+    ...m,
+    examples: [{ ...m.examples[0]!, id: "X-deadbee" }, m.examples[1]!],
+  });
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("X-deadbee");
+});
+
+test("document: 機能 ID の重複は、省略時の連番との衝突も含めて拒否する", () => {
+  const m = documentModel();
+  const dup = { ...m, features: m.features.map((f, i) => (i === 1 ? { ...f, id: "F-001" } : f)) };
+  const r = cli("validate", setup(dup).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("重複");
+  // 先頭が F-002 を明示し、次が省略（連番で F-002）
+  const clash = { ...m, features: m.features.map((f, i) => (i === 0 ? { ...f, id: "F-002" } : f)) };
+  expect(cli("validate", setup(clash).file).code).toBe(1);
+  expect(cli("validate", setup(documentModel()).file).code).toBe(0);
+});

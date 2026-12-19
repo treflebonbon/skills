@@ -12,7 +12,9 @@
 4. 生成する。`document` に `internal` はなく、`--audience` を渡す必要はない（渡すなら `public` だけ）。
 
    ```bash
-   lib/bun/run run <skill-dir>/scripts/product-guide.ts generate <model.json> --format document --out <出力親ディレクトリ>
+   skill_dir="<読み込んだ product-guide/SKILL.md の絶対パスの親 directory>"
+   plugin_root="$(cd -- "$skill_dir/../.." && pwd -P)"
+   "$plugin_root/lib/bun/run" run "$skill_dir/scripts/product-guide.ts" generate model.json --format document --out <出力親 directory>
    ```
 
    出力は `<出力親ディレクトリ>/<対象版>[-vs-<比較元>]-document/index.html` の 1 ファイル。Word と PDF は出さない。
