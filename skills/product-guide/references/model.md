@@ -18,7 +18,9 @@
   "glossary": [{ "term": "…", "meaning": "…" }],
   "unconfirmed": ["確認できていない事項"],
   "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\" では feature か scope が必須、どちらもなければ任意（警告）", "scope": "out-of-scope（任意。ガイドの対象外で見つけた食い違い。feature とは同時に書けない）", "code": <claim>, "decision": <claim> }],
-  "writingRules": "1",  // 任意。文書規則の版。指定すると違反がエラー、なければ警告（references/writing-rules.md）
+  "writingRules": "1",  // 任意。文書規則の版（"1" / "2"）。指定すると違反がエラー、なければ警告。"2" は見た目の規則も検査する（references/writing-rules.md）
+  "overview": ["このガイドでわかること（1 行 1 文、3 行まで）"],  // 任意。"2" では必須。冒頭に出る
+  "storiesCaption": "ストーリー図が主張することを 1 文で（stories があるとき "2" で必須）",
   "stories": [{ "who": "誰が", "purpose": "何のために", "features": ["使う機能名"], "evidence": ["E1"] }],  // 任意。ストーリー図
   "features": [
     {
@@ -32,6 +34,7 @@
       "constraints": [<claim>],
       "actions": [<claim>],
       "states": { "initial": "初期状態の名前", "names": ["状態名"], "transitions": [{ "from": "状態名", "to": "状態名", "operation": "状態を移す操作名", "evidence": ["E1"] }] },  // 任意。状態遷移図
+      "flowCaption": "流れ図が主張することを 1 文で（"2" で必須。statesCaption・decisionCaption も同じ）",
       "decision": { "start": "q1", "nodes": [{ "id": "q1", "question": <claim>, "options": [{ "label": "選択肢の文言", "next": "r1" }] }, { "id": "r1", "result": <claim> }] }  // 任意。判断図
     }
   ]
@@ -81,3 +84,6 @@
   - 循環、始点から到達できないノード、複数の選択肢から参照されるノード（判断図は木）
   - 規模の超過: ノードは 20 個まで、質問の深さは 6 段まで、1 つの質問の選択肢は 5 件まで（定数 `DECISION`）
 - 判断図は、図と、同じ内容の入れ子の一覧（質問と各選択肢の場合の対応）で出る。`decision` のない機能には出ない。確認できていない主張（推測・未確認の根拠だけ）が 1 件でもある判断図は、図ごと外れ、その主張が巻末の「確認できていない事項」へ回る。食い違いが `feature` で指された機能の判断図は、質問と選択肢は残り、結果は「必要な対応は確定していません」に置き換わる。`label`・主張の文章は出力に渡る自由記述で、`public` では他の自由記述と同じ検査を受け、文書規則の対象になる。
+
+- `flowCaption`・`statesCaption`・`decisionCaption`・`storiesCaption` は、図の主張を 1 文で書く図のキャプション。書くと、自動で作る説明文の代わりに図の下へ出る。`writingRules: "2"` では、図がある機能・ストーリーごとに必須で、句点で終わる 1 文でなければ `validate` がエラーにする。
+- `overview` は、冒頭の「このガイドでわかること」。3 行まで（超えると常にエラー）。`writingRules: "2"` では 1 行以上が必須。
