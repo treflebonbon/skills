@@ -34,6 +34,7 @@
       "constraints": [<claim>],
       "actions": [<claim>],
       "states": { "initial": "初期状態の名前", "names": ["状態名"], "transitions": [{ "from": "状態名", "to": "状態名", "operation": "状態を移す操作名", "evidence": ["E1"] }] },  // 任意。状態遷移図
+      "proposal": "current | proposed（任意。提案区分。省略すると、提供状況が proposed なら proposed、それ以外は current）",
       "flowCaption": "流れ図が主張することを 1 文で（"2" で必須。statesCaption・decisionCaption も同じ）",
       "decision": { "start": "q1", "nodes": [{ "id": "q1", "question": <claim>, "options": [{ "label": "選択肢の文言", "next": "r1" }] }, { "id": "r1", "result": <claim> }] }  // 任意。判断図
     }
@@ -87,3 +88,5 @@
 
 - `flowCaption`・`statesCaption`・`decisionCaption`・`storiesCaption` は、図の主張を 1 文で書く図のキャプション。書くと、自動で作る説明文の代わりに図の下へ出る。`writingRules: "2"` では、図がある機能・ストーリーごとに必須で、句点で終わる 1 文でなければ `validate` がエラーにする。
 - `overview` は、冒頭の「このガイドでわかること」。3 行まで（超えると常にエラー）。`writingRules: "2"` では 1 行以上が必須。
+
+- `proposal`（機能の任意項目）は提案区分。`wiki` では、提供状況が `proposed` の機能だけが `proposed` にでき、提供状況が `proposed` の機能は `current` にできない（どちらも `validate` が拒否する）。仕様は [共通コア](core.md)。

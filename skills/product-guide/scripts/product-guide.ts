@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import dagre from "../vendor/dagre.esm.js"; // 同梱 bundle。node_modules には依存しない（references/dependencies.md）
+import { PROPOSALS, strongestEvidence, validateCore, type Proposal } from "../core/core.mjs"; // 共通コア（references/core.md）
 
 // 区分の定義表。区分を足すときはここだけを直す（型・検証・表示ラベルはここから導く）。
 const KIND_LABEL = {
@@ -162,6 +163,7 @@ type Feature = {
   flowCaption?: string;
   statesCaption?: string;
   decisionCaption?: string;
+  proposal?: Proposal; // 提案区分。省略すると、提供状況が proposed なら提案、それ以外は現行
 };
 type Change = {
   feature: string;
@@ -199,6 +201,36 @@ type Model = {
 type Story = { who: string; purpose: string; features: string[]; evidence: string[] };
 const MAX_STORIES = 20;
 const MAX_STORY_FEATURES = 5;
+
+// ---- 共通コア ----
+// wiki のモデルから共通コアを作る。wiki はコアの機能と用語から出る。評価の順序: 検証済みのモデルだけを渡す。
+// 機能の根拠区分は、引用する根拠のうち最も強いもの。用語集は承認済みの出典（GLOSSARY.md）に従うので approved-decision。
+// 業務ルールと代表例は、wiki のモデルにまだないので空（document が使う。references/core.md）。
+function toCore(m: Pick<Model, "features" | "glossary" | "evidence">) {
+  const kindOf = new Map(m.evidence.map((e) => [e.id, e.kind]));
+  const cited = (f: Feature) =>
+    [
+      ...[f.flow, f.conditions, f.exceptions, f.constraints, f.actions].flatMap((cs) =>
+        cs.flatMap((c) => c.evidence),
+      ),
+      ...(f.states?.transitions.flatMap((t) => t.evidence) ?? []),
+      ...(f.decision?.nodes.flatMap((n) => (n.question ?? n.result)!.evidence) ?? []),
+    ].map((id) => kindOf.get(id)!);
+  return {
+    features: m.features.map((f) => ({
+      ...f,
+      evidenceKind: strongestEvidence(cited(f)),
+      proposal: f.proposal ?? (f.availability === "proposed" ? "proposed" : "current"),
+    })),
+    rules: [],
+    examples: [],
+    terms: m.glossary.map((g) => ({
+      ...g,
+      evidenceKind: "approved-decision" as const,
+      proposal: "current" as const,
+    })),
+  };
+}
 
 // ---- 検証 ----
 function validate(input: Json): {
@@ -642,6 +674,7 @@ function validate(input: Json): {
           "flowCaption",
           "statesCaption",
           "decisionCaption",
+          "proposal",
         ],
         ["name", "purpose", "flow"],
       ) ?? {};
@@ -653,6 +686,18 @@ function validate(input: Json): {
       `${p}.availability`,
       "提供状況",
     );
+    const proposalIn =
+      featureIn.proposal === undefined ? undefined : str(featureIn.proposal, `${p}.proposal`);
+    if (proposalIn && !(PROPOSALS as readonly string[]).includes(proposalIn))
+      err(`${p}.proposal`, `提案区分は ${PROPOSALS.join(" / ")} のいずれかです`);
+    // wiki は提供状況が proposed の機能だけを別枠に出すので、提案区分もそれと一致させる。
+    else if (proposalIn && (availability === "proposed") !== (proposalIn === "proposed"))
+      err(
+        `${p}.proposal`,
+        availability === "proposed"
+          ? "提供状況が proposed の機能の提案区分は proposed です"
+          : "提案区分が proposed になるのは、提供状況が proposed の機能だけです",
+      );
     const flow = claims(featureIn.flow, `${p}.flow`, false, true);
     if (Array.isArray(featureIn.flow) && featureIn.flow.length === 0)
       err(`${p}.flow`, "手順が 1 件以上必要です");
@@ -676,6 +721,9 @@ function validate(input: Json): {
         (o, k) => (featureIn[k] === undefined ? o : { ...o, [k]: str(featureIn[k], `${p}.${k}`) }),
         {},
       ),
+      ...(proposalIn && (PROPOSALS as readonly string[]).includes(proposalIn)
+        ? { proposal: proposalIn as Proposal }
+        : {}),
     };
   });
 
@@ -839,6 +887,7 @@ function validate(input: Json): {
       (writingRules ? errors : warnings).push(`${writingRules ? "" : "警告 "}${path}: ${msg}`);
   }
 
+  if (!errors.length) errors.push(...validateCore(toCore({ features, glossary, evidence })));
   if (errors.length) return { errors, warnings };
   return {
     errors,
@@ -1020,8 +1069,9 @@ function project(m: Model, audience: Audience) {
     action: actionOf(x),
     ...cite(x.evidence),
   }));
-  const current = m.features.filter((f) => f.availability !== "proposed").map(feature);
-  const proposed = m.features.filter((f) => f.availability === "proposed").map(feature);
+  const core = toCore(m);
+  const current = core.features.filter((f) => f.proposal === "current").map(feature);
+  const proposed = core.features.filter((f) => f.proposal === "proposed").map(feature);
   // ストーリー図は、確認した根拠のある話だけ（提案中の機能は validate が参照を拒否済み）。unconfirmed より先に評価する。
   const stories = keep(
     m.stories ?? [],
@@ -1047,7 +1097,7 @@ function project(m: Model, audience: Audience) {
     ...(m.baseline ? { baseline: release(m.baseline) } : {}),
     changes,
     scope: m.scope,
-    glossary: m.glossary,
+    glossary: core.terms.map(({ term, meaning }) => ({ term, meaning })),
     unconfirmed: [...m.unconfirmed, ...dropped],
     conflicts: m.conflicts.map((x) => ({
       summary: x.summary,
