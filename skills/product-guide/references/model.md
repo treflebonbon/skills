@@ -20,6 +20,7 @@
   "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\" では feature か scope が必須、どちらもなければ任意（警告）", "scope": "out-of-scope（任意。ガイドの対象外で見つけた食い違い。feature とは同時に書けない）", "code": <claim>, "decision": <claim> }],
   "writingRules": "1",  // 任意。文書規則の版（"1" / "2"）。指定すると違反がエラー、なければ警告。"2" は見た目の規則も検査する（references/writing-rules.md）
   "overview": ["このガイドでわかること（1 行 1 文、3 行まで）"],  // 任意。"2" では必須。冒頭に出る
+  "examples": [{ "id": "X1", "feature": "機能名", "title": "条件（「〜とき」に続く形で書く）", "expected": "期待する結果", "evidence": ["E1"] }],  // 任意。代表例。document の受入条件になる
   "storiesCaption": "ストーリー図が主張することを 1 文で（stories があるとき "2" で必須）",
   "stories": [{ "who": "誰が", "purpose": "何のために", "features": ["使う機能名"], "evidence": ["E1"] }],  // 任意。ストーリー図
   "features": [
@@ -34,6 +35,9 @@
       "constraints": [<claim>],
       "actions": [<claim>],
       "states": { "initial": "初期状態の名前", "names": ["状態名"], "transitions": [{ "from": "状態名", "to": "状態名", "operation": "状態を移す操作名", "evidence": ["E1"] }] },  // 任意。状態遷移図
+      "id": "F-001（任意。document の機能 ID。省略すると F-001 からの連番）",
+      "category": "機能分類（任意。document の機能一覧の列。省略すると「未分類」）",
+      "audience": "利用者区分（任意。document の機能一覧の列。省略すると「未指定」）",
       "proposal": "current | proposed（任意。提案区分。省略すると、提供状況が proposed なら proposed、それ以外は current）",
       "flowCaption": "流れ図が主張することを 1 文で（"2" で必須。statesCaption・decisionCaption も同じ）",
       "decision": { "start": "q1", "nodes": [{ "id": "q1", "question": <claim>, "options": [{ "label": "選択肢の文言", "next": "r1" }] }, { "id": "r1", "result": <claim> }] }  // 任意。判断図
@@ -90,3 +94,4 @@
 - `overview` は、冒頭の「このガイドでわかること」。3 行まで（超えると常にエラー）。`writingRules: "2"` では 1 行以上が必須。
 
 - `proposal`（機能の任意項目）は提案区分。`wiki` では、提供状況が `proposed` の機能だけが `proposed` にでき、提供状況が `proposed` の機能は `current` にできない（どちらも `validate` が拒否する）。仕様は [共通コア](core.md)。
+- `examples`（任意）は代表例。`document` 形式の受入条件になる。`feature` は `features` にある機能名で、`evidence` は対象版の根拠を 1 件以上引く。引く根拠のうち最も強い根拠区分が `code-verified` か `approved-decision` の代表例だけが受入条件に出る。それ以外は受入条件に出さず、巻末の「確認できていない事項」へ回る。`title` は「〜とき」に続けて読める文で書き、`document` は「`title`とき、`expected`」の形で出す。`wiki` は `examples`・`id`・`category`・`audience` を出力に使わない。

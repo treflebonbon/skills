@@ -4,18 +4,18 @@ Claude Code、Codex、Antigravity CLI で使う Agent Skills plugin です。最
 
 ## 収録 skill
 
-| Skill                | 用途                                                                                            |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `delete-comment`     | コードコメントを棚卸しし、処置案と削減見込みを報告                                              |
-| `dogfood`            | Web アプリや Chrome MV3 拡張を検査し、ローカル証跡を報告                                        |
-| `marp`               | Marp CLI でスライド・PDF を作成                                                                 |
-| `md-agents-review`   | `AGENTS.md` と Codex 向け指示をレビュー                                                         |
-| `md-claude-review`   | `CLAUDE.md` と Claude Code 向け指示をレビュー                                                   |
-| `pr-screenshots`     | 既存 PR に画像を添付する手順                                                                    |
-| `product-guide`      | 第二引数の形式で出力を選ぶ。wiki は利用ガイド、studio は編集可能なモデル（document は実装予定） |
-| `rop`                | Elixir・Gleam・Rust・Effect-TS の ROP を適用                                                    |
-| `ui-grill-with-docs` | UI/UX の設計質問を、質問カード形式の offline HTML で作成                                        |
-| `worktree-gc`        | repo-local worktree の保護付き診断・回収                                                        |
+| Skill                | 用途                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `delete-comment`     | コードコメントを棚卸しし、処置案と削減見込みを報告                                                          |
+| `dogfood`            | Web アプリや Chrome MV3 拡張を検査し、ローカル証跡を報告                                                    |
+| `marp`               | Marp CLI でスライド・PDF を作成                                                                             |
+| `md-agents-review`   | `AGENTS.md` と Codex 向け指示をレビュー                                                                     |
+| `md-claude-review`   | `CLAUDE.md` と Claude Code 向け指示をレビュー                                                               |
+| `pr-screenshots`     | 既存 PR に画像を添付する手順                                                                                |
+| `product-guide`      | 第二引数の形式で出力を選ぶ。wiki は利用ガイド、studio は編集可能なモデル、document は要件定義書の形式の文書 |
+| `rop`                | Elixir・Gleam・Rust・Effect-TS の ROP を適用                                                                |
+| `ui-grill-with-docs` | UI/UX の設計質問を、質問カード形式の offline HTML で作成                                                    |
+| `worktree-gc`        | repo-local worktree の保護付き診断・回収                                                                    |
 
 ## 公式配布元から導入する
 

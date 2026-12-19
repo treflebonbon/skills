@@ -2,7 +2,13 @@
 import { mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import dagre from "../vendor/dagre.esm.js"; // 同梱 bundle。node_modules には依存しない（references/dependencies.md）
-import { PROPOSALS, strongestEvidence, validateCore, type Proposal } from "../core/core.mjs"; // 共通コア（references/core.md）
+import {
+  PROPOSALS,
+  isConfirmed,
+  strongestEvidence,
+  validateCore,
+  type Proposal,
+} from "../core/core.mjs"; // 共通コア（references/core.md）
 
 // 区分の定義表（表示ラベル）。根拠区分の語彙は共通コア（core/core.mjs の EVIDENCE_KINDS）と同じ。区分を足すときは両方を直す。
 const KIND_LABEL = {
@@ -28,6 +34,8 @@ type Kind = keyof typeof KIND_LABEL;
 type Availability = keyof typeof AVAIL_LABEL;
 type Status = keyof typeof STATUS_LABEL;
 type Audience = (typeof AUDIENCES)[number];
+const FORMATS = ["wiki", "document"] as const;
+type Format = (typeof FORMATS)[number];
 type Side = "target" | "baseline";
 const COMMIT = /^[0-9a-f]{40}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -164,7 +172,13 @@ type Feature = {
   statesCaption?: string;
   decisionCaption?: string;
   proposal?: Proposal; // 提案区分。省略すると、提供状況が proposed なら提案、それ以外は現行
+  // document 形式の機能一覧の列。wiki は使わない。
+  id?: string;
+  category?: string;
+  audience?: string;
 };
+// 代表例。document の受入条件になる（承認済み判断かコードで確認した根拠を引くものだけ）。wiki は使わない。
+type Example = { id: string; feature: string; title: string; expected: string; evidence: string[] };
 type Change = {
   feature: string;
   status: Status;
@@ -196,6 +210,7 @@ type Model = {
   stories?: Story[];
   storiesCaption?: string;
   overview: string[];
+  examples: Example[];
 };
 // 誰が・何のために・どの機能を使うか。複数の機能にまたがるため、ガイド全体で持つ。
 type Story = { who: string; purpose: string; features: string[]; evidence: string[] };
@@ -206,7 +221,7 @@ const MAX_STORY_FEATURES = 5;
 // wiki のモデルから共通コアを作る。wiki の出力は、このコアの機能と用語から作る。引数は検証済みのモデルだけ（根拠 ID が引けることを前提にする）。
 // 機能の根拠区分は、引用する根拠のうち最も強いもの。用語集は承認済みの出典（GLOSSARY.md）に従うので approved-decision。
 // 業務ルールと代表例は、wiki のモデルにまだないので空（document が使う。references/core.md）。
-function toCore(m: Pick<Model, "features" | "glossary" | "evidence">) {
+function toCore(m: Pick<Model, "features" | "glossary" | "evidence" | "examples">) {
   const kindOf = new Map(m.evidence.map((e) => [e.id, e.kind]));
   const cited = (f: Feature) =>
     [
@@ -223,7 +238,13 @@ function toCore(m: Pick<Model, "features" | "glossary" | "evidence">) {
       proposal: f.proposal ?? (f.availability === "proposed" ? "proposed" : "current"),
     })),
     rules: [],
-    examples: [],
+    examples: m.examples.map((x) => ({
+      ...x,
+      evidenceKind: strongestEvidence(x.evidence.map((id) => kindOf.get(id)!)),
+      proposal: (m.features.find((f) => f.name === x.feature)?.availability === "proposed"
+        ? "proposed"
+        : "current") as Proposal,
+    })),
     terms: m.glossary.map((g) => ({
       ...g,
       evidenceKind: "approved-decision" as const,
@@ -302,6 +323,7 @@ function validate(input: Json): {
       "stories",
       "storiesCaption",
       "overview",
+      "examples",
     ],
     ["title", "summary", "target", "scope", "evidence", "features"],
   );
@@ -675,6 +697,9 @@ function validate(input: Json): {
           "statesCaption",
           "decisionCaption",
           "proposal",
+          "id",
+          "category",
+          "audience",
         ],
         ["name", "purpose", "flow"],
       ) ?? {};
@@ -724,6 +749,10 @@ function validate(input: Json): {
       ...(proposalIn && (PROPOSALS as readonly string[]).includes(proposalIn)
         ? { proposal: proposalIn as Proposal }
         : {}),
+      ...(["id", "category", "audience"] as const).reduce(
+        (o, k) => (featureIn[k] === undefined ? o : { ...o, [k]: str(featureIn[k], `${p}.${k}`) }),
+        {},
+      ),
     };
   });
 
@@ -792,6 +821,28 @@ function validate(input: Json): {
   if (storyEdges > MAX_DIAGRAM_EDGES)
     err("model.stories", `図の辺が ${MAX_DIAGRAM_EDGES} 本を超えます（${storyEdges} 本）`);
 
+  const exampleIds = new Set<string>();
+  const examples = arr(root.examples, "model.examples", true).map((v, i): Example => {
+    const p = `model.examples[${i}]`;
+    const keys = ["id", "feature", "title", "expected", "evidence"];
+    const entry = obj(v, p, keys, keys) ?? {};
+    const id = str(entry.id, `${p}.id`);
+    if (id && exampleIds.has(id)) err(`${p}.id`, `代表例の ID「${id}」が重複しています`);
+    exampleIds.add(id);
+    const feature = str(entry.feature, `${p}.feature`);
+    if (feature && !features.some((f) => f.name === feature))
+      err(`${p}.feature`, `機能「${feature}」は model.features にありません`);
+    const ids = evidenceRefs(entry.evidence, `${p}.evidence`);
+    targetOnly(ids, `${p}.evidence`);
+    return {
+      id,
+      feature,
+      title: str(entry.title, `${p}.title`),
+      expected: str(entry.expected, `${p}.expected`),
+      evidence: ids,
+    };
+  });
+
   // 文書規則。版の指定があれば違反はエラー、なければ警告。
   let writingRules: string | undefined;
   if (root.writingRules !== undefined) {
@@ -822,6 +873,10 @@ function validate(input: Json): {
       [`model.changes[${i}].who`, c.who],
       [`model.changes[${i}].summary`, c.summary],
       [`model.changes[${i}].action`, c.action],
+    ]),
+    ...examples.flatMap((x, i): [string, string][] => [
+      [`model.examples[${i}].title`, x.title],
+      [`model.examples[${i}].expected`, x.expected],
     ]),
     ...stories.flatMap((s, i): [string, string][] => [
       [`model.stories[${i}].who`, s.who],
@@ -887,7 +942,8 @@ function validate(input: Json): {
       (writingRules ? errors : warnings).push(`${writingRules ? "" : "警告 "}${path}: ${msg}`);
   }
 
-  if (!errors.length) errors.push(...validateCore(toCore({ features, glossary, evidence })));
+  if (!errors.length)
+    errors.push(...validateCore(toCore({ features, glossary, evidence, examples })));
   if (errors.length) return { errors, warnings };
   return {
     errors,
@@ -908,6 +964,7 @@ function validate(input: Json): {
       ...(root.stories !== undefined ? { stories } : {}),
       ...(storiesCaption ? { storiesCaption } : {}),
       overview,
+      examples,
     },
   };
 }
@@ -919,7 +976,7 @@ const HELD_ACTION =
 const GAP_POINTER = "巻末の「確認できていない事項」を確認してください。";
 const GAP = { text: `ここに確認できていない手順があります。${GAP_POINTER}`, gap: true as const };
 // 出力に渡す項目だけを新しいデータへ写す。public は根拠・コミット ID を含めない。
-function project(m: Model, audience: Audience) {
+function project(m: Model, audience: Audience, format: Format = "wiki") {
   const internal = audience === "internal";
   const byId = new Map(m.evidence.map((e) => [e.id, e]));
   const find = (id: string): Evidence => {
@@ -1048,6 +1105,19 @@ function project(m: Model, audience: Audience) {
       flowCaption: f.flowCaption,
       statesCaption: f.statesCaption,
       decisionCaption: f.decisionCaption,
+      id: f.id,
+      category: f.category,
+      audience: f.audience,
+      // 受入条件は、承認済み判断かコードで確認した根拠に基づく代表例だけ。確認できていないものは巻末へ回す（document だけ）。
+      examples: core.examples
+        .filter((x) => x.feature === f.name)
+        .filter(
+          (x) =>
+            isConfirmed(x.evidenceKind) ||
+            (format === "document" &&
+              (dropped.push(`代表例「${x.title}」（${f.name}）: ${x.expected}`), false)),
+        )
+        .map(({ id, title, expected }) => ({ id, title, expected })),
     };
   };
   const actionOf = (x: Change) => (held.has(x.feature) ? HELD_ACTION : x.action);
@@ -1829,7 +1899,7 @@ function defineTerms(html: string, glossary: View["glossary"]) {
     .join("");
 }
 
-async function render(v: View): Promise<string> {
+async function render(v: View, format: Format = "wiki"): Promise<string> {
   drawn.nodes = [];
   drawn.edges = [];
   // 図は、手順を持つ機能ごとに出現順の連番 ID（dg1, dg2, ...）で先に配置する。内部 ID は読者向けの
@@ -1846,7 +1916,9 @@ async function render(v: View): Promise<string> {
           )
           .join("")}</ul></details>`;
   const figures = new Map<unknown, string>();
-  for (const f of [...v.current, ...v.proposed]) {
+  // document の本文は現行の項目だけ。提案は図なしの平文で巻末に出すので、図を作らない。
+  const shown = format === "document" ? v.current : [...v.current, ...v.proposed];
+  for (const f of shown) {
     if (f.decision)
       figures.set(
         f.decision,
@@ -1874,7 +1946,7 @@ async function render(v: View): Promise<string> {
   }
   // 状態遷移図は、図と同じ内容の遷移表を併記する。内部 ID は st1, st2, ...。
   const stateFigs = new Map<unknown, string>();
-  for (const f of [...v.current, ...v.proposed]) {
+  for (const f of shown) {
     if (!f.states) continue;
     const table = `<table><caption>${esc(f.name)}の遷移表</caption><thead><tr><th scope="col">遷移元</th><th scope="col">操作</th><th scope="col">遷移先</th>${internal ? '<th scope="col">根拠</th>' : ""}</tr></thead><tbody>${f.states.transitions
       .map(
@@ -1906,8 +1978,19 @@ async function render(v: View): Promise<string> {
     { id: "unconfirmed", label: "確認できていない事項" },
     { id: "glossary", label: "用語集" },
   ];
+  const docContents = [
+    { id: "scope", label: "対象と調査範囲" },
+    { id: "feature-list", label: "機能一覧" },
+    { id: "features", label: "機能ごとの要件" },
+    { id: "glossary", label: "用語" },
+    ...(v.conflicts.length ? [{ id: "conflicts", label: "コードと業務判断の食い違い" }] : []),
+    ...(v.proposed.length ? [{ id: "proposed", label: "提案（未提供）" }] : []),
+    { id: "unconfirmed", label: "確認できていない事項" },
+  ];
+  const chosen: { id: string; label: string; status?: string }[] =
+    format === "document" ? docContents : contents;
   // 目次と飛び先の対応を CSS だけで示す。
-  const tocSelectors = contents.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
+  const tocSelectors = chosen.map(({ id }) => `body:has(#${id}:target) nav a[href="#${id}"]`);
   const current = `${tocSelectors.join(",")}{font-weight:700;border-left:4px solid var(--accent);padding-left:.4rem}`;
   type F = (typeof v.current)[number];
   type C = Exclude<F["flow"][number], typeof GAP>;
@@ -1940,7 +2023,7 @@ async function render(v: View): Promise<string> {
         )
         .join("")}</section>`
     : "";
-  const toc = contents
+  const toc = chosen
     .map(
       ({ id, label, status }) =>
         `<li><a href="#${id}">${esc(label)}</a>${status ? `<span class="badge">${status}</span>` : ""}</li>`,
@@ -1960,6 +2043,62 @@ async function render(v: View): Promise<string> {
   const notInv = v.scope.notInvestigated.length
     ? `<ul>${v.scope.notInvestigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>`
     : "<p>未調査として宣言された機能はありません。</p>";
+  if (format === "document") {
+    const rows = v.current
+      .map((f, i) => {
+        const change = v.changes.find((c) => c.feature === f.name);
+        const diff = !v.baseline ? "比較なし" : change ? STATUS_LABEL[change.status] : "記載なし";
+        const cells = [
+          f.id ?? `F-${String(i + 1).padStart(3, "0")}`,
+          f.category ?? "未分類",
+          f.name,
+          f.purpose,
+          f.audience ?? "未指定",
+          diff,
+        ];
+        return `<tr>${cells.map((c, j) => (j === 2 ? `<td><a href="#feature-${i + 1}">${esc(c)}</a></td>` : `<td>${esc(c)}</td>`)).join("")}</tr>`;
+      })
+      .join("");
+    const heads = ["機能 ID", "機能分類", "機能名", "機能概要", "利用者区分", "現状との差異"];
+    const docFeature = (f: F, id: string) =>
+      `<section id="${id}"><h3><a href="#${id}">${esc(f.name)}</a></h3><p>${esc(f.purpose)}</p>` +
+      (f.held ? `<h4>必要な対応</h4><p>${HELD_ACTION}</p>` : section("必要な対応", f.actions)) +
+      section("条件", f.conditions) +
+      section("制約", f.constraints) +
+      (f.operations.length
+        ? `<h4>画面上の表記</h4><ul>${f.operations.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`
+        : "") +
+      (f.flow.length
+        ? `<h4>通常の流れ</h4>${list("ol", f.flow)}${section("例外", f.exceptions)}<h4>流れ図</h4>${figures.get(f) ?? `<p>確認できていない手順が途中にあるため、流れ図は出しません。${GAP_POINTER}</p>`}`
+        : `<h4>通常の流れ</h4><p>確認できた手順はありません。巻末の「確認できていない事項」を参照してください。</p>${section("例外", f.exceptions)}`) +
+      (stateFigs.has(f) ? `<h4>状態遷移図</h4>${stateFigs.get(f)}` : "") +
+      (f.decision ? `<h4>判断図</h4>${figures.get(f.decision)}` : "") +
+      `<h4>受入条件</h4>${
+        f.examples.length
+          ? `<ul>${f.examples.map((x) => `<li>${esc(x.title)}とき、${esc(x.expected)}</li>`).join("")}</ul>`
+          : "<p>未確定</p>"
+      }</section>`;
+    const plain = (f: F) =>
+      `<h3>${esc(f.name)}</h3><p>${esc(f.purpose)}</p>${f.flow.length ? list("ol", f.flow) : ""}`;
+    return defineTerms(
+      `<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(v.title)}</title><style>${CSS}${current}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:.375rem .5rem;text-align:left;vertical-align:top}</style></head>
+<body><a class="skip" href="#main">本文へ移動</a><main id="main" tabindex="-1">
+<header><h1>${esc(v.title)}</h1><p>${esc(v.summary)}</p>
+<p class="muted">対象版: ${ver}</p></header>
+${v.overview.length ? `<section id="overview" aria-labelledby="overview-heading"><h2 id="overview-heading">この文書でわかること</h2><ul>${v.overview.map((o) => `<li>${esc(o)}</li>`).join("")}</ul></section>` : ""}
+${chosen.length >= 4 ? `<nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>` : ""}
+<section id="scope"><h2><a href="#scope">1. 対象と調査範囲</a></h2><h3>調査した機能</h3><ul>${v.scope.investigated.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><h3>未調査</h3>${notInv}</section>
+<section id="feature-list"><h2><a href="#feature-list">2. 機能一覧</a></h2><table id="feature-table"><caption>現行の機能の一覧</caption><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>
+<section id="features"><h2><a href="#features">3. 機能ごとの要件</a></h2>${v.current.map((f, i) => docFeature(f, `feature-${i + 1}`)).join("")}</section>
+<section id="glossary"><h2><a href="#glossary">4. 用語</a></h2><dl>${v.glossary.map((entry) => `<dt>${esc(entry.term)}</dt><dd>${esc(entry.meaning)}</dd>`).join("")}</dl></section>
+${conflicts}${v.proposed.length ? `<section id="proposed"><h2><a href="#proposed">提案（未提供）</a></h2><p>この節の内容は、現行の仕様ではありません。</p>${v.proposed.map(plain).join("")}</section>` : ""}
+<section id="unconfirmed"><h2><a href="#unconfirmed">確認できていない事項</a></h2>${v.unconfirmed.length ? `<ul>${v.unconfirmed.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "<p>なし</p>"}</section>
+</main></body></html>
+`,
+      v.glossary,
+    );
+  }
   return defineTerms(
     `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(v.title)}</title><style>${CSS}${current}</style></head>
@@ -1968,7 +2107,7 @@ async function render(v: View): Promise<string> {
 <p class="muted">対象版: ${ver}${internal && v.version.commit ? ` / コミット <code>${esc(v.version.commit)}</code>` : ""}</p></header>
 ${v.conflicts.length ? `<div class="box" id="conflict-notice"><strong>注意</strong><p>コードと業務判断の食い違いが ${v.conflicts.length} 件あります。詳しくは巻末の<a href="#conflicts">「コードと業務判断の食い違い」</a>を確認してください。</p></div>` : ""}
 ${v.overview.length ? `<section id="overview" aria-labelledby="overview-heading"><h2 id="overview-heading">このガイドでわかること</h2><ul>${v.overview.map((o) => `<li>${esc(o)}</li>`).join("")}</ul></section>` : ""}
-${contents.length >= 4 ? `<nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>` : ""}
+${chosen.length >= 4 ? `<nav aria-labelledby="contents-heading"><h2 id="contents-heading">目次</h2><ul>${toc}</ul></nav>` : ""}
 ${changes}
 <section id="scope"><h2><a href="#scope">調査範囲</a></h2><h3>調査した機能</h3><ul>${v.scope.investigated.map((s) => `<li>${esc(s)}</li>`).join("")}</ul><h3>未調査</h3>${notInv}</section>
 ${storyHtml}
@@ -1985,7 +2124,8 @@ ${conflicts}${proposed}
 // ---- CLI ----
 const usage = `使い方:
   product-guide validate <model.json>
-  product-guide generate <model.json> --audience internal|public --out <出力親ディレクトリ>`;
+  product-guide generate <model.json> --audience internal|public --out <出力親ディレクトリ>
+  product-guide generate <model.json> --format document --out <出力親ディレクトリ>   （audience は public だけ）`;
 // 比較元はモデルの baseline で指定する（CLI 引数では受けない）。
 function fail(code: number, ...lines: string[]): never {
   console.error(lines.join("\n"));
@@ -2013,18 +2153,30 @@ if (command === "validate" && file && rest.length === 0) {
   const opts = new Map<string, string>();
   for (let i = 0; i < rest.length; i += 2) {
     const k = rest[i];
-    if ((k !== "--audience" && k !== "--out") || rest[i + 1] === undefined || opts.has(k))
+    if (
+      (k !== "--audience" && k !== "--out" && k !== "--format") ||
+      rest[i + 1] === undefined ||
+      opts.has(k)
+    )
       fail(2, `未対応または不正な引数: ${k}`, usage);
     opts.set(k, rest[i + 1]);
   }
-  const audience = AUDIENCES.find((a) => a === opts.get("--audience"));
+  const format = FORMATS.find((f) => f === (opts.get("--format") ?? "wiki"));
+  // document は読取専用の 1 種類だけ（internal の付録は作らない）。内部情報の走査は public と同じ。
+  const audience =
+    format === "document" && !opts.has("--audience")
+      ? "public"
+      : AUDIENCES.find((a) => a === opts.get("--audience"));
   const out = opts.get("--out");
-  if (!audience || !out) fail(2, usage);
+  if (!format || !audience || !out || (format === "document" && audience !== "public"))
+    fail(2, usage);
   const model = load(file);
-  const view = project(model, audience);
+  if (format === "document" && model.writingRules !== "2")
+    fail(1, 'document 形式には、model.writingRules が "2" のモデルが必要です');
+  const view = project(model, audience, format);
   let html = "";
   try {
-    html = await render(view); // 図の配置失敗はここで止め、書込み前なので成果物は残らない。
+    html = await render(view, format); // 図の配置失敗はここで止め、書込み前なので成果物は残らない。
     if (figureWarnings.length) console.error(figureWarnings.join("\n"));
   } catch (e) {
     fail(1, (e as Error).message);
@@ -2037,7 +2189,7 @@ if (command === "validate" && file && rest.length === 0) {
   const parent = resolve(out);
   const dir = join(
     parent,
-    `${model.target.commit}${model.baseline ? `-vs-${model.baseline.commit}` : ""}-${audience}`,
+    `${model.target.commit}${model.baseline ? `-vs-${model.baseline.commit}` : ""}-${format === "document" ? "document" : audience}`,
   );
   // 親は描画と検査がすべて成功した後に作る。以降の失敗では、この実行が作った親を取り除く。
   // 取り除くのは、深い方から順に「空の」ディレクトリだけ。同時に動く別の実行が同じ親へ置いた成果物は消さない。

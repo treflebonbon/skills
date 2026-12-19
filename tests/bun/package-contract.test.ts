@@ -35,10 +35,11 @@ test("test_product_guide_is_the_format_router_and_the_old_studio_skill_is_gone",
   for (const path of [
     "skills/product-guide/studio/instructions.md",
     "skills/product-guide/references/wiki.md",
+    "skills/product-guide/references/document.md",
   ])
     expect(fs.statSync(resolve(root, path)).isFile(), path).toBe(true);
   const router = read("skills/product-guide/SKILL.md");
-  for (const text of ["studio", "wiki", "document", "第二引数", "段階 (2) で実装予定"])
+  for (const text of ["studio", "wiki", "document", "第二引数", "references/document.md"])
     expect(router, text).toContain(text);
   expect(router).toMatch(/省略[\s\S]*(止ま|停止)/);
   expect(frontmatter("product-guide")).toMatch(/^disable-model-invocation: true$/m);
