@@ -2522,3 +2522,48 @@ test("見た目の規則: 英数字の用語は別の英単語の途中に一致
   expect(g.r.code).toBe(0);
   expect(g.text).toContain('paid を確認し、id<span class="def">（識別子）</span> を入力する。');
 });
+
+// ---- 共通コア ----
+test("共通コア: 提供状況が提案の機能は、提案区分を現行にできない", () => {
+  const m = model();
+  const bad = {
+    ...m,
+    features: m.features.map((f) =>
+      f.availability === "proposed" ? { ...f, proposal: "current" } : f,
+    ),
+  };
+  const r = cli("validate", setup(bad).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("proposal");
+  const ok = {
+    ...m,
+    features: m.features.map((f) =>
+      f.availability === "proposed" ? { ...f, proposal: "proposed" } : f,
+    ),
+  };
+  expect(cli("validate", setup(ok).file).code).toBe(0);
+});
+
+test("共通コア: 提供状況が提案でない機能を、提案区分の提案にもできない", () => {
+  const m = model();
+  const bad = {
+    ...m,
+    features: m.features.map((f) =>
+      f.availability === "available" ? { ...f, proposal: "proposed" } : f,
+    ),
+  };
+  expect(cli("validate", setup(bad).file).code).toBe(1);
+});
+
+test("共通コア: 提案区分を明示しても、wiki の出力は変わらない", () => {
+  const m = model();
+  const explicit = {
+    ...m,
+    features: m.features.map((f) => ({
+      ...f,
+      proposal: f.availability === "proposed" ? "proposed" : "current",
+    })),
+  };
+  expect(generate(explicit, "public").text).toBe(generate(m, "public").text);
+  expect(generate(explicit, "internal").text).toBe(generate(m, "internal").text);
+});
