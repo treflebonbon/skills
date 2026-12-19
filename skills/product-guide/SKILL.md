@@ -1,6 +1,6 @@
 ---
 name: product-guide
-description: "対象のコードと承認済みの用語・仕様・ADR を調べ、根拠付きモデルから成果物を作る。第二引数の形式で出力を選ぶ。wiki は利用者向けの単体 HTML の利用ガイド、studio は人が直せる編集可能なモデリング画面、document は公的文書風の文書（実装予定）。"
+description: "対象のコードと承認済みの用語・仕様・ADR を調べ、根拠付きモデルから成果物を作る。第二引数の形式で出力を選ぶ。wiki は利用者向けの単体 HTML の利用ガイド、studio は人が直せる編集可能なモデリング画面、document は要件定義書の形式に沿った読取専用の単体 HTML。"
 disable-model-invocation: true
 ---
 
@@ -21,6 +21,6 @@ disable-model-invocation: true
    - `document`: 要件定義書の形式に沿った読取専用の文書。
 2. `wiki` のときは、[wiki 形式の手順](references/wiki.md)に従う。実行基盤は Bun。
 3. `studio` のときは、[studio 形式の手順](studio/instructions.md)に従う。実行基盤は Node.js 20 以上。
-4. `document` のときは、「`document` は段階 (2) で実装予定です。`wiki` か `studio` を指定してください。」と表示して止まる。調査も成果物の生成もしない。
+4. `document` のときは、[document 形式の手順](references/document.md)に従う。実行基盤は Bun（`wiki` と同じ CLI）。
 
 形式ごとの依存は、それぞれの手順の冒頭にある。1 つの形式の依存が足りなくても、他の形式の動作には影響しない。

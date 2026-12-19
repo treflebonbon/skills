@@ -2567,3 +2567,260 @@ test("共通コア: 提案区分を明示しても、wiki の出力は変わら�
   expect(generate(explicit, "public").text).toBe(generate(m, "public").text);
   expect(generate(explicit, "internal").text).toBe(generate(m, "internal").text);
 });
+
+// ---- document 形式 ----
+function documentModel(patch: Record<string, unknown> = {}) {
+  const m = visualModel();
+  return {
+    ...m,
+    features: [
+      {
+        ...m.features[0],
+        id: "F-001",
+        category: "申請",
+        audience: "経理担当者",
+      },
+      {
+        name: "承認",
+        availability: "available",
+        purpose: "申請を承認者が確認する。",
+        flow: [{ text: "承認者が申請を開く。", evidence: ["E1"] }],
+        flowCaption: "この図は、承認者が申請を開くまでの順序を示します。",
+      },
+      m.features[1],
+    ],
+    examples: [
+      {
+        id: "X1",
+        feature: "請求書の申請",
+        title: "締め日前に申請する",
+        expected: "申請が承認者へ送られる。",
+        evidence: ["E1"],
+      },
+      {
+        id: "X2",
+        feature: "承認",
+        title: "承認者が不在のとき",
+        expected: "代理の承認者へ回る。",
+        evidence: ["E3"],
+      },
+    ],
+    ...patch,
+  };
+}
+function generateDoc(m: unknown, ...extra: string[]) {
+  const s = setup(m);
+  const r = cli("generate", s.file, "--format", "document", "--out", s.out, ...extra);
+  const html = join(s.out, `${COMMIT}-document`, "index.html");
+  return { ...s, r, html, text: existsSync(html) ? readFileSync(html, "utf8") : "" };
+}
+const section = (text: string, id: string) =>
+  text.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))?.[0] ?? "";
+
+test("document: 機能一覧が 6 つの列で出る", () => {
+  const g = generateDoc(documentModel());
+  expect(g.r.code).toBe(0);
+  const table = g.text.match(/<table[^>]*id="feature-table"[\s\S]*?<\/table>/)?.[0] ?? "";
+  const heads = [...table.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
+  expect(heads).toEqual([
+    "機能 ID",
+    "機能分類",
+    "機能名",
+    "機能概要",
+    "利用者区分",
+    "現状との差異",
+  ]);
+  expect(table).toContain("F-001");
+  expect(table).toContain("経理担当者");
+  expect(table).toContain("請求書の申請");
+  expect(table).not.toContain("自動仕訳"); // 提案は本文の一覧に出ない
+});
+
+test("document: 受入条件は確認した代表例だけから作り、ない機能は未確定と出す", () => {
+  const g = generateDoc(documentModel());
+  expect(g.text).toContain("締め日前に申請する");
+  expect(g.text).toContain("申請が承認者へ送られる。");
+  // 承認の代表例は未確認の根拠だけ。受入条件に出さず、巻末へ回す
+  const approve = g.text.match(/<section id="feature-2"[\s\S]*?<\/section>/)?.[0] ?? "";
+  expect(approve).toContain("未確定");
+  expect(approve).not.toContain("承認者が不在のとき");
+  expect(section(g.text, "unconfirmed")).toContain("承認者が不在のとき");
+});
+
+test("document: 提案は巻末の独立した節だけに、図なしの平文で出る", () => {
+  const g = generateDoc(documentModel());
+  const proposed = section(g.text, "proposed");
+  expect(proposed).toContain("提案（未提供）");
+  expect(proposed).toContain("自動仕訳");
+  expect(proposed).not.toContain("<svg");
+  expect(proposed).not.toContain('class="badge"');
+  const body = g.text.slice(0, g.text.indexOf('<section id="proposed"'));
+  expect(body).not.toContain("自動仕訳");
+  expect(g.text.indexOf('<section id="proposed"')).toBeLessThan(
+    g.text.indexOf('<section id="unconfirmed"'),
+  );
+});
+
+test("document: 推測と未確認は巻末の「確認できていない事項」に平文で出る", () => {
+  const g = generateDoc(documentModel());
+  const un = section(g.text, "unconfirmed");
+  expect(un).toContain("確認できていない事項");
+  expect(un).toContain("承認者の代理設定の有無");
+});
+
+test("document: 本文に根拠が出ず、internal の付録も作られない", () => {
+  const g = generateDoc(documentModel());
+  expect(g.text).not.toContain("src/invoice/submit.ts");
+  expect(g.text).not.toContain("submitInvoice");
+  expect(g.text).not.toContain(COMMIT);
+  expect(g.text).not.toContain("<details");
+  expect(g.text).not.toContain("根拠を表示");
+  expect(existsSync(join(g.out, `${COMMIT}-internal`))).toBe(false);
+  expect(
+    cli("generate", g.file, "--format", "document", "--audience", "internal", "--out", g.out).code,
+  ).toBe(2);
+});
+
+test("document: 内部情報の走査が掛かる", () => {
+  const r = generateDoc(
+    documentModel({ summary: "経理担当者が src/invoice/submit.ts を確認する。" }),
+  );
+  expect(r.r.code).toBe(1);
+  expect(r.r.err).toContain("public に出せない内部情報");
+  expect(r.text).toBe("");
+});
+
+test("document: 見た目の規則と文書規則の検査が掛かり、版 2 を要求する", () => {
+  const g = generateDoc(documentModel());
+  expect(g.text).toContain("この文書でわかること");
+  expect(g.text).toContain("<nav");
+  expect(g.text).toContain('<svg role="img"');
+  expect(g.text).toContain("<figcaption>この図は、申請から通知までの順序を示します。</figcaption>");
+  const old = generateDoc(documentModel({ writingRules: "1" }));
+  expect(old.r.code).toBe(1);
+  expect(old.r.err).toContain("writingRules");
+  const vague = generateDoc(documentModel({ summary: "適宜、確認する。" }));
+  expect(vague.r.code).toBe(1);
+});
+
+test("document: 現状との差異は変更点から決まる。比較元がなければ比較なしと出す", () => {
+  const none = generateDoc(documentModel());
+  expect(section(none.text, "feature-list")).toContain("比較なし");
+});
+
+test("document: 単体 HTML で、script と外部通信がなく、Word と PDF は出さない", () => {
+  const g = generateDoc(documentModel());
+  expect(g.text).not.toMatch(/<script|https?:\/\//i);
+  const files = readdirSync(join(g.out, `${COMMIT}-document`));
+  expect(files).toEqual(["index.html"]);
+});
+
+test("document: wiki の出力は document の導入で変わらない", () => {
+  const m = model();
+  const withFields = {
+    ...m,
+    features: m.features.map((f) => ({ ...f, id: "F-9", category: "分類", audience: "全員" })),
+  };
+  expect(generate(withFields, "public").text).toBe(generate(m, "public").text);
+});
+
+test("document: 推測が 1 件でも混ざる代表例は、受入条件に出ない", () => {
+  const m = documentModel();
+  const mixed = {
+    ...m,
+    examples: [{ ...m.examples[0]!, evidence: ["E1", "E3"] }],
+  };
+  const g = generateDoc(mixed);
+  expect(g.r.code).toBe(0);
+  const apply = g.text.match(/<section id="feature-1"[\s\S]*?<\/section>/)?.[0] ?? "";
+  expect(apply).toContain("未確定");
+  expect(section(g.text, "unconfirmed")).toContain("締め日前に申請する");
+});
+
+test("document: 提供状況が開発中の機能は、一覧と要件にその状態が出る", () => {
+  const m = documentModel();
+  const dev = {
+    ...m,
+    features: m.features.map((f) =>
+      f.name === "承認" ? { ...f, availability: "in-development" } : f,
+    ),
+  };
+  const g = generateDoc(dev);
+  expect(g.r.code).toBe(0);
+  expect(section(g.text, "feature-list")).toContain("承認（開発中）");
+  expect(g.text.match(/<section id="feature-2"[\s\S]*?<\/h3>/)?.[0]).toContain("開発中");
+  expect(section(generateDoc(documentModel()).text, "feature-list")).not.toContain("（利用可能）");
+});
+
+test("wiki: document 用の項目は、投影に入らず、走査にも掛からない", () => {
+  const m = model();
+  const withExample = {
+    ...m,
+    features: m.features.map((f) =>
+      f.name === "請求書の申請" ? { ...f, id: "submitInvoice" } : f,
+    ),
+    examples: [
+      {
+        id: "submitInvoice",
+        feature: "請求書の申請",
+        title: "締め日前に申請する",
+        expected: "送られる。",
+        evidence: ["E1"],
+      },
+    ],
+  };
+  const g = generate(withExample, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toBe(generate(m, "public").text);
+});
+
+test("document: 機能分類と利用者区分も、文書規則と絵文字の検査を受ける", () => {
+  for (const patch of [{ category: "申請😀" }, { audience: "適宜、担当者など" }]) {
+    const m = documentModel();
+    const bad = { ...m, features: m.features.map((f, i) => (i === 0 ? { ...f, ...patch } : f)) };
+    const r = cli("validate", setup(bad).file);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("model.features[0].");
+  }
+});
+
+test("document: 提案の機能の代表例は、受入条件にも巻末にも出ない", () => {
+  const m = documentModel();
+  const g = generateDoc({
+    ...m,
+    examples: [
+      ...m.examples,
+      {
+        id: "X9",
+        feature: "自動仕訳",
+        title: "自動で仕訳するとき",
+        expected: "仕訳が作られる。",
+        evidence: ["E3"],
+      },
+    ],
+  });
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("自動で仕訳するとき");
+});
+
+test("document: 代表例の ID は公開の投影に出ず、短縮コミットに似た ID でも拒否されない", () => {
+  const m = documentModel();
+  const g = generateDoc({
+    ...m,
+    examples: [{ ...m.examples[0]!, id: "X-deadbee" }, m.examples[1]!],
+  });
+  expect(g.r.code).toBe(0);
+  expect(g.text).not.toContain("X-deadbee");
+});
+
+test("document: 機能 ID の重複は、省略時の連番との衝突も含めて拒否する", () => {
+  const m = documentModel();
+  const dup = { ...m, features: m.features.map((f, i) => (i === 1 ? { ...f, id: "F-001" } : f)) };
+  const r = cli("validate", setup(dup).file);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("重複");
+  // 先頭が F-002 を明示し、次が省略（連番で F-002）
+  const clash = { ...m, features: m.features.map((f, i) => (i === 0 ? { ...f, id: "F-002" } : f)) };
+  expect(cli("validate", setup(clash).file).code).toBe(1);
+  expect(cli("validate", setup(documentModel()).file).code).toBe(0);
+});
