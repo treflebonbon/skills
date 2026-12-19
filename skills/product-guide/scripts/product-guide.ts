@@ -1114,11 +1114,12 @@ function project(m: Model, audience: Audience, format: Format) {
       flowCaption: f.flowCaption,
       statesCaption: f.statesCaption,
       decisionCaption: f.decisionCaption,
-      id: f.id,
-      category: f.category,
-      audience: f.audience,
+      // document だけが使う項目。wiki の投影には入れない（走査が見えない項目で失敗しないように）。
+      id: format === "document" ? f.id : undefined,
+      category: format === "document" ? f.category : undefined,
+      audience: format === "document" ? f.audience : undefined,
       // 受入条件は、承認済み判断かコードで確認した根拠に基づく代表例だけ。確認できていないものは巻末へ回す（document だけ）。
-      examples: acceptance(f.name),
+      examples: format === "document" ? acceptance(f.name) : [],
     };
   };
   const actionOf = (x: Change) => (held.has(x.feature) ? HELD_ACTION : x.action);
@@ -2052,7 +2053,7 @@ async function render(v: View, format: Format): Promise<string> {
         const cells = [
           f.id ?? `F-${String(i + 1).padStart(3, "0")}`,
           f.category ?? "未分類",
-          f.name,
+          f.availability === "available" ? f.name : `${f.name}（${AVAIL_LABEL[f.availability]}）`,
           f.purpose,
           f.audience ?? "未指定",
           diff,
@@ -2062,7 +2063,7 @@ async function render(v: View, format: Format): Promise<string> {
       .join("");
     const heads = ["機能 ID", "機能分類", "機能名", "機能概要", "利用者区分", "現状との差異"];
     const docFeature = (f: F, id: string) =>
-      `<section id="${id}"><h3><a href="#${id}">${esc(f.name)}</a></h3><p>${esc(f.purpose)}</p>` +
+      `<section id="${id}"><h3><a href="#${id}">${esc(f.name)}</a>${f.availability === "available" ? "" : `<span class="badge">${AVAIL_LABEL[f.availability]}</span>`}</h3><p>${esc(f.purpose)}</p>` +
       (f.held ? `<h4>必要な対応</h4><p>${HELD_ACTION}</p>` : section("必要な対応", f.actions)) +
       section("条件", f.conditions) +
       section("制約", f.constraints) +

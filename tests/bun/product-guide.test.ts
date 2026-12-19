@@ -2736,3 +2736,40 @@ test("document: 推測が 1 件でも混ざる代表例は、受入条件に出�
   expect(apply).toContain("未確定");
   expect(section(g.text, "unconfirmed")).toContain("締め日前に申請する");
 });
+
+test("document: 提供状況が開発中の機能は、一覧と要件にその状態が出る", () => {
+  const m = documentModel();
+  const dev = {
+    ...m,
+    features: m.features.map((f) =>
+      f.name === "承認" ? { ...f, availability: "in-development" } : f,
+    ),
+  };
+  const g = generateDoc(dev);
+  expect(g.r.code).toBe(0);
+  expect(section(g.text, "feature-list")).toContain("承認（開発中）");
+  expect(g.text.match(/<section id="feature-2"[\s\S]*?<\/h3>/)?.[0]).toContain("開発中");
+  expect(section(generateDoc(documentModel()).text, "feature-list")).not.toContain("（利用可能）");
+});
+
+test("wiki: document 用の項目は、投影に入らず、走査にも掛からない", () => {
+  const m = model();
+  const withExample = {
+    ...m,
+    features: m.features.map((f) =>
+      f.name === "請求書の申請" ? { ...f, id: "submitInvoice" } : f,
+    ),
+    examples: [
+      {
+        id: "submitInvoice",
+        feature: "請求書の申請",
+        title: "締め日前に申請する",
+        expected: "送られる。",
+        evidence: ["E1"],
+      },
+    ],
+  };
+  const g = generate(withExample, "public");
+  expect(g.r.code).toBe(0);
+  expect(g.text).toBe(generate(m, "public").text);
+});
