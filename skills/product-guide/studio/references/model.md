@@ -122,7 +122,7 @@ The generator writes new files only. Five outputs are `model.md` (a per-layer Me
 
 - Rules become core rules. `origin` maps to the evidence kind (`code`→`code-verified`, `agreement`→`approved-decision`, `inference`→`inferred`, `proposal`→`unverified`). The proposal kind is `proposed` when `origin` is `proposal` or the rule's `model` is `proposed`, otherwise `current`.
 - Scenarios become core examples (representative examples). A `confirmed` scenario is `code-verified`, a `draft` one `unverified`. The proposal kind follows `model`.
-- Glossary entries become core terms. `confirmed` is `approved-decision`, `draft` is `unverified`; the proposal kind is `current`.
+- Glossary entries become core terms. `confirmed` is `approved-decision`, `draft` is `unverified`; the proposal kind is `current`. An entry with an empty definition is valid in studio but cannot be a core term, so it is left out of the core and listed in `skipped`.
 - Nodes and edges stay in the graph layer. Each gets an evidence kind from its `origin`. A `models.current` item is `current`. A `models.proposed` item is `current` when the same ID in `models.current` has identical content (an unchanged copy), otherwise `proposed`.
 - `retired` records, comments, the verification records (existing tests, candidates, user stories) and the edit round trip stay in the studio layer. They are returned as they are, or not at all, and never enter the core.
 - Studio has no feature concept, so the core's `features` is empty.

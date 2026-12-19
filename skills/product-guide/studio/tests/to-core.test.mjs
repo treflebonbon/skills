@@ -116,3 +116,12 @@ test("retired は studio の層に残り、コアに入らない。文書は変�
   assert.ok(!JSON.stringify(result.core).includes("request")); // 退役した節点はコアにない
   assert.deepEqual(doc, before);
 });
+
+test("意味が空の用語は、コアに入れず skipped に残す。コアの検査は通る", () => {
+  const doc = document();
+  doc.glossary.push({ definition: "  ", evidence: [], status: "draft", term: "保留" });
+  const { core, skipped } = studioToCore(doc);
+  assert.deepEqual(core.terms.map((t) => t.term), ["依頼", "受諾"]);
+  assert.deepEqual(skipped, [{ kind: "term", reason: "意味が空です", term: "保留" }]);
+  assert.deepEqual(validateCore(core), []);
+});

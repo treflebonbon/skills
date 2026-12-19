@@ -40,7 +40,7 @@ const graphLayer = (doc) =>
     }),
   );
 
-// 戻り値: コア（業務ルール・代表例・用語）、グラフ層（節点と辺の区分。ID で studio の文書を指す）、retired（studio の層のまま）。
+// 戻り値: コア（業務ルール・代表例・用語）、skipped（コアに入れられなかった項目）、グラフ層（節点と辺の区分。ID で studio の文書を指す）、retired（studio の層のまま）。
 // studio に「機能」の概念はなく、業務フローの節点はグラフ層に残る。検証記録（既存テスト・候補・ユーザーストーリー）も studio の層に残る。
 export function studioToCore(doc) {
   const rules = (doc.rules ?? []).map((r) => ({
@@ -55,7 +55,13 @@ export function studioToCore(doc) {
     proposal: proposalOfStudioItem({ placement: s.model }),
   }));
   // 用語に origin はない。confirmed は合意済み、または既存の正本の用語集に由来するので approved-decision、草案は未確認。
-  const terms = doc.glossary.map((g) => ({
+  // 意味が空の用語は、studio では有効（草案として書き始めた段階）だが、コアの用語には意味が要る。
+  // コアには入れず、skipped に残して、黙って消えないようにする。
+  const defined = doc.glossary.filter((g) => g.definition.trim() !== "");
+  const skipped = doc.glossary
+    .filter((g) => g.definition.trim() === "")
+    .map((g) => ({ kind: "term", term: g.term, reason: "意味が空です" }));
+  const terms = defined.map((g) => ({
     evidence: g.evidence,
     evidenceKind: g.status === "confirmed" ? "approved-decision" : "unverified",
     meaning: g.definition,
@@ -67,5 +73,6 @@ export function studioToCore(doc) {
     core: { examples, features: [], rules, terms },
     graph: graphLayer(doc),
     retired: doc.retired ?? [],
+    skipped,
   };
 }
