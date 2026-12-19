@@ -430,3 +430,37 @@ test("test_repo_owned_executables_never_launch_python", () => {
       expect(python.test(body), "Python launched from " + path).toBe(false);
   }
 });
+
+test("test_writing_rules_have_one_source_and_apply_to_every_format", () => {
+  const rules = read("skills/product-guide/references/writing-rules.md");
+  const studio = read("skills/product-guide/studio/references/writing-style.md");
+  // 正本は writing-rules.md。studio の規則は正本を指し、3 つの共通規則を含む。
+  expect(studio).toContain("../../references/writing-rules.md");
+  for (const text of ["一文一義", "一概念一語", "曖昧語"]) expect(studio, text).toContain(text);
+  // 適用範囲の表: 列は形式名で引く。共通の規則は全形式に、機械検査は wiki と document だけに掛かる。
+  const matrix = rules.match(/## 適用範囲[\s\S]*?(?=\n## )/)?.[0] ?? "";
+  const cells = (line: string) =>
+    line
+      .split("|")
+      .slice(1, -1)
+      .map((c) => c.trim());
+  const lines = matrix.split("\n").filter((l) => l.startsWith("|") && !/^\|[-\s|]+\|$/.test(l));
+  const columns = cells(lines[0] ?? "");
+  for (const format of ["studio", "wiki", "document"]) expect(columns, format).toContain(format);
+  const applies = (rule: string) => {
+    const line = lines.find((l) => cells(l)[0]!.includes(rule));
+    expect(line, rule).toBeDefined();
+    const row = cells(line!);
+    return Object.fromEntries(
+      ["studio", "wiki", "document"].map((f) => [f, row[columns.indexOf(f)]]),
+    );
+  };
+  for (const rule of ["一文一義", "一概念一語", "曖昧語の禁止"])
+    expect(applies(rule), rule).toEqual({ studio: "あり", wiki: "あり", document: "あり" });
+  expect(applies("根拠区分の語")).toEqual({ studio: "あり", wiki: "なし", document: "なし" });
+  expect(applies("機械検査")).toEqual({ studio: "なし", wiki: "あり", document: "あり" });
+  expect(rules).not.toContain("未検証の改善案");
+  expect(studio).toContain("未検証の改善案");
+  // GLOSSARY は、すべての形式に適用すると言う。
+  expect(read("GLOSSARY.md")).toMatch(/\*\*文書規則\*\*:[\s\S]*すべての\*\*形式\*\*に適用する/);
+});
