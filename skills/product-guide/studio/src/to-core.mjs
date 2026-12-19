@@ -19,8 +19,9 @@ const contentOf = (kind, item) =>
 const graphLayer = (doc) =>
   VIEWS.flatMap((view) =>
     ["node", "edge"].flatMap((kind) => {
-      const items = doc.models[view][kind === "node" ? "nodes" : "edges"];
-      const current = doc.models.current[kind === "node" ? "nodes" : "edges"];
+      const key = kind === "node" ? "nodes" : "edges";
+      const items = doc.models[view][key];
+      const current = doc.models.current[key];
       return items.map((item) => {
         const same = current.find((c) => c.id === item.id);
         const origin = item.data.origin;
@@ -51,7 +52,7 @@ export function studioToCore(doc) {
   const examples = doc.scenarios.map((s) => ({
     ...s,
     evidenceKind: s.status === "confirmed" ? "code-verified" : "unverified",
-    proposal: s.model === "proposed" ? "proposed" : "current",
+    proposal: proposalOfStudioItem({ placement: s.model }),
   }));
   // 用語に origin はない。confirmed は合意済み、または既存の正本の用語集に由来するので approved-decision、草案は未確認。
   const terms = doc.glossary.map((g) => ({
