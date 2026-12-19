@@ -31,7 +31,7 @@ export function proposalOfStudioItem({ origin, placement, identicalToCurrent = f
 export function strongestEvidence(kinds) {
   const rank = kinds.map((k) => EVIDENCE_KINDS.indexOf(k));
   if (!rank.length || rank.includes(-1)) throw new Error("根拠区分の一覧が空か、未知の値を含みます");
-  return EVIDENCE_KINDS[Math.min(...rank)];
+  return EVIDENCE_KINDS[rank.reduce((a, b) => Math.min(a, b))];
 }
 
 // 本文に載せてよい（確認した）根拠区分。

@@ -70,6 +70,8 @@ test("複数の根拠は、最も強い区分で代表させる。確認済み�
   );
   expect(strongestEvidence(["inferred", "code-verified"])).toBe("code-verified");
   expect(() => strongestEvidence([])).toThrow();
+  // 根拠が非常に多くても、引数の上限で落ちない
+  expect(strongestEvidence(Array(300_000).fill("inferred"))).toBe("inferred");
   expect(isConfirmed("code-verified")).toBe(true);
   expect(isConfirmed("approved-decision")).toBe(true);
   expect(isConfirmed("inferred")).toBe(false);
