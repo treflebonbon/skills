@@ -33,7 +33,7 @@
 | `inference` | `inferred`          | 格納先で決まる               |
 | `proposal`  | `unverified`        | 常に提案（格納先によらない） |
 
-格納先で決まる提案区分は、`models.current` の項目なら現行。`models.proposed` の項目は、`models.current` の同じ ID の項目と内容が同一なら現行（変更のないコピー）、違えば提案になる。合意済みの提案は、根拠区分 `approved-decision` ＋ 提案区分の提案で表す。`studio` の `retired`（編集往復用の記録）はコアに入れない。
+格納先で決まる提案区分は、`models.current` の項目なら現行。`origin` が `proposal` の項目は、格納先と内容にかかわらず提案になる。それ以外の `models.proposed` の項目は、`models.current` の同じ ID の項目と内容が同一なら現行（変更のないコピー。内容は節点なら `data`、辺なら `data`・`label`・`source`・`target` で、位置は含まない）、違えば提案になる。合意済みの提案は、根拠区分 `approved-decision` ＋ 提案区分の提案で表す。`studio` の `retired`（編集往復用の記録）はコアに入れない。
 
 ## wiki のモデルとの対応
 
