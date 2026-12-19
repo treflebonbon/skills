@@ -14,7 +14,11 @@ const canonical = (value) =>
 
 // 節点と辺の、位置を除いた内容。models.proposed の項目が現行の同じ ID と同一かの判定に使う。
 const contentOf = (kind, item) =>
-  canonical(kind === "node" ? { data: item.data } : { data: item.data, label: item.label, source: item.source, target: item.target });
+  canonical(
+    kind === "node"
+      ? { data: item.data }
+      : { data: item.data, label: item.label, source: item.source, target: item.target },
+  );
 
 const graphLayer = (doc) =>
   VIEWS.flatMap((view) =>
