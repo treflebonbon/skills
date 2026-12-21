@@ -41,6 +41,7 @@ test("test_product_guide_is_the_format_router_and_the_old_studio_skill_is_gone",
   const router = read("skills/product-guide/SKILL.md");
   for (const text of ["studio", "wiki", "document", "第二引数", "references/document.md"])
     expect(router, text).toContain(text);
+  expect(router).toContain("./app@v1");
   expect(router).toMatch(/省略[\s\S]*(止ま|停止)/);
   expect(frontmatter("product-guide")).toMatch(/^disable-model-invocation: true$/m);
   expect(read("skills/product-guide/agents/openai.yaml")).toMatch(
@@ -52,6 +53,36 @@ test("test_ci_workflow_points_at_the_moved_studio_directory", () => {
   const workflow = read(".github/workflows/ci.yml");
   expect(workflow).not.toContain("skills/domain-modeling-studio");
   expect(workflow).toContain("skills/product-guide/studio/scripts/build.mjs");
+});
+
+test("product-guide の PR 検査ではブラウザを必須にし、全ブラウザも同じ入口から実行する", () => {
+  const scripts = json("package.json").scripts;
+  const command = "test:product-guide:browser";
+  const jobs = (name: string): any =>
+    (Bun.YAML.parse(read(`.github/workflows/${name}.yml`)) as any).jobs;
+  const steps = jobs("ci")["product-guide-browser"].steps;
+  expect(steps).toContainEqual(
+    expect.objectContaining({ with: expect.objectContaining({ "fetch-depth": 2 }) }),
+  );
+  expect(steps).toContainEqual(
+    expect.objectContaining({
+      id: "scope",
+      run: expect.stringContaining("git diff --quiet HEAD^1 HEAD -- skills/product-guide/"),
+    }),
+  );
+  expect(steps).toContainEqual({
+    if: "steps.scope.outputs.full == 'false'",
+    run: `npm run ${command}`,
+  });
+  expect(steps).toContainEqual({
+    if: "steps.scope.outputs.full == 'true'",
+    run: `npm run ${command}:all`,
+  });
+  const release = jobs("release-please");
+  expect(release["product-guide-browser"].steps).toContainEqual({ run: `npm run ${command}:all` });
+  expect(release["release-please"].needs).toBe("product-guide-browser");
+  expect(scripts[command]).toBe("node tests/product-guide-browser.mjs");
+  expect(scripts[command + ":all"]).toBe(scripts[command] + " --all");
 });
 
 test("test_skill_directories_are_the_exact_public_set", () => {

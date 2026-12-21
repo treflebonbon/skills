@@ -30,7 +30,10 @@ import {
   planLines,
   propertyLines,
   RESULT_SCOPE_LABEL,
+  architectureDelta,
+  orderedDiagrams,
   elementName,
+  rulesWithoutTests,
   retiredLabel,
   verificationGraph,
   decisionCard,
@@ -336,6 +339,56 @@ const DecisionCard = ({ doc, focus, setFocus }) => {
     </section>
   );
 };
+const RuleGaps = ({ doc, setFocus }) => {
+  const gaps = rulesWithoutTests(doc);
+  if (!gaps.length) return null;
+  const { nodes, edges } = doc.models.current;
+  const live = new Set([...nodes, ...edges].map((item) => item.id));
+  const openRule = (id) => {
+    setFocus(id);
+    const detail = document.getElementById(`rule-${id}`);
+    detail.open = true;
+    detail.querySelector("summary").focus();
+  };
+  return (
+    <section aria-labelledby="gap-heading">
+      <h2 id="gap-heading">既存テストの紐付けがない現行ルール（{gaps.length}件）</h2>
+      <p className="muted">このモデルでの登録状況です。実際のテストの有無や合否は判定しません。</p>
+      <table className="review-table" aria-labelledby="gap-heading">
+        <thead>
+          <tr><th>ルール</th><th>対象要素</th><th>検証候補</th></tr>
+        </thead>
+        <tbody>
+          {gaps.map((rule) => {
+            const candidates = doc.verificationCandidates.filter((c) => c.rule === rule.id);
+            return (
+              <tr key={rule.id}>
+                <td data-label="ルール">
+                  <button onClick={() => openRule(rule.id)}>{rule.statement}</button>
+                  <small>{rule.id} · {ORIGINS[rule.origin]}</small>
+                </td>
+                <td data-label="対象要素">
+                  {[...new Set(rule.targets)].map((id) => (
+                    <div key={id}>
+                      {elementName(doc, rule.model, id)}{!live.has(id) && "（削除済み）"}
+                      <small>{id}</small>
+                    </div>
+                  ))}
+                </td>
+                <td data-label="検証候補">
+                  {candidates.length === 0 && "未登録"}
+                  {candidates.map((c) => (
+                    <div key={c.id}>【{DECISIONS[c.decision]}】{c.title}</div>
+                  ))}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+};
 // Read-only: corrections arrive as comments and the agent regenerates records.
 const VerificationPanel = ({ doc, focus, setFocus, children }) => {
   const { existingTests, rules, userStories, verificationCandidates } =
@@ -404,6 +457,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
           根拠（コードで確認・合意・推測・改善案）と検証結果（読んだのみ・未実行・実行結果・形式モデルの結果）は別の区分です。テストを読んだことは実行や合格を意味しません。
           {EXAMPLES_AND_PROPERTIES_NOTE}
         </p>
+        <RuleGaps doc={doc} setFocus={setFocus} />
         <VerificationDiagram doc={doc} focus={focus} setFocus={setFocus} />
         <DecisionCard doc={doc} focus={focus} setFocus={setFocus} />
         {userStories.length > 0 && (
@@ -442,7 +496,7 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
             (item) => item.id === focus
           );
           return (
-            <details key={rule.id} data-rule={rule.id} open={related}>
+            <details key={rule.id} id={`rule-${rule.id}`} data-rule={rule.id} open={related}>
               <summary>
                 {RULE_KINDS[rule.kind]}: {rule.statement}
               </summary>
@@ -521,6 +575,255 @@ const VerificationPanel = ({ doc, focus, setFocus, children }) => {
         {children}
       </aside>
     </div>
+  );
+};
+const BusinessDiagrams = ({ graph, onSelect }) => {
+  const { process, sequence, stages } = orderedDiagrams(graph);
+  const participants = [
+    ...new Set(sequence.flatMap((e) => [e.source, e.target])),
+  ];
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const select = (item, children) => (
+    <button
+      key={item.id}
+      onClick={() =>
+        onSelect({ entity: byId.has(item.id) ? "node" : "edge", id: item.id })
+      }
+    >
+      {children}
+      <small>{ORIGINS[item.data.origin]}</small>
+    </button>
+  );
+  const relation = (edge) =>
+    select(
+      edge,
+      <>
+        <span className="direction" aria-hidden="true">
+          →
+        </span>
+        {edge.label || "関係"}
+      </>
+    );
+  return (
+    <>
+      {process.length > 0 && (
+        <details className="delta business-diagram">
+          <summary>工程図（{process.length}工程）</summary>
+          <div className="process-steps">
+            {process.map((n) => {
+              const step = n.data.processStep;
+              return select(
+                n,
+                <>
+                  <strong>
+                    {step.order}. {step.actor}
+                  </strong>
+                  <span>入力：{step.input}</span>
+                  <b>{n.data.label}</b>
+                  <span>出力：{step.output}</span>
+                </>
+              );
+            })}
+          </div>
+        </details>
+      )}
+      {sequence.length > 0 && (
+        <details className="delta business-diagram">
+          <summary>シーケンス図（{sequence.length}件）</summary>
+          <div
+            className="sequence-scroll"
+            role="region"
+            aria-label="送受信の順序"
+            tabIndex={0}
+          >
+            <div
+              className="messages"
+              style={{
+                gridTemplateColumns: `repeat(${participants.length}, minmax(9rem, 1fr))`,
+              }}
+            >
+              {participants.map((id, i) => {
+                const n = byId.get(id);
+                return (
+                  <React.Fragment key={id}>
+                    {select(n, n.data.label)}
+                    <div
+                      className="lifeline"
+                      style={{
+                        gridColumn: i + 1,
+                        gridRow: `2 / span ${sequence.length}`,
+                      }}
+                    />
+                  </React.Fragment>
+                );
+              })}
+              {sequence.map((e) => {
+                const from = participants.indexOf(e.source),
+                  to = participants.indexOf(e.target);
+                return (
+                  <div
+                    key={e.id}
+                    className={from < to ? "message-right" : "message-left"}
+                    style={{
+                      "--inset": `${50 / (Math.abs(from - to) + 1)}%`,
+                      gridColumn: `${Math.min(from, to) + 1} / span ${Math.abs(from - to) + 1}`,
+                      gridRow: e.data.messageOrder + 1,
+                    }}
+                  >
+                    {select(
+                      e,
+                      <>
+                        <strong>
+                          {e.data.messageOrder}. {e.label}
+                        </strong>
+                        <span>
+                          {byId.get(e.source).data.label} →{" "}
+                          {byId.get(e.target).data.label}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </details>
+      )}
+      {stages.length > 0 && (
+        <details className="delta business-diagram">
+          <summary>イベントモデリング（{stages.length}段階）</summary>
+          {stages.map(({ stage, operations, eventCount, readCounts }) => (
+            <section key={stage}>
+              <h3>
+                段階 {stage}
+                {operations.length > 1
+                  ? `（${operations.length}操作・${eventCount}イベント）`
+                  : eventCount > 1 && `（${eventCount}イベント）`}
+              </h3>
+              {operations.map(({ command, branches }) => (
+                <div
+                  className="event-stage"
+                  key={command.id}
+                  role="group"
+                  aria-label={command.data.label}
+                >
+                  {select(
+                    command,
+                    <>
+                      <strong>操作</strong>
+                      {command.data.label}
+                    </>
+                  )}
+                  <div className="event-branches">
+                    {branches.map(({ trigger, event, projections, shared }) => (
+                      <div
+                        className="event-branch"
+                        key={event.id}
+                        role="group"
+                        aria-label={event.data.label}
+                      >
+                        {relation(trigger)}
+                        {select(
+                          event,
+                          <>
+                            <strong>イベント</strong>
+                            {event.data.label}
+                            {shared && <small>共有 · {event.id}</small>}
+                          </>
+                        )}
+                        <div
+                          className={
+                            projections.length > 1 ? "event-branches" : undefined
+                          }
+                        >
+                          {projections.map(({ edge, read }) => (
+                            <div className="read-branch" key={edge.id}>
+                              {relation(edge)}
+                              {select(
+                                read,
+                                <>
+                                  <strong>参照モデル</strong>
+                                  {read.data.label}
+                                  {readCounts.get(read.id) > 1 && (
+                                    <small>共有 · {read.id}</small>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ))}
+        </details>
+      )}
+    </>
+  );
+};
+const ArchitectureDelta = ({ models, onSelect }) => {
+  const rows = architectureDelta(models);
+  if (!rows) {
+    return (
+      <p className="delta muted">
+        構成差分を比較するには、現状と改善案の両方に構成要素が必要です。
+      </p>
+    );
+  }
+  if (!rows.length) return <p className="delta muted">構成差分（0件）</p>;
+  const cell = (row, view) => {
+    const item = row[view];
+    if (!item) return "記載なし";
+    const endpoint = (label, id) => (
+      <span className="endpoint">
+        <small>{label} · {id}</small>
+        {models[view].nodes.find((n) => n.id === id).data.label}
+      </span>
+    );
+    return (
+      <button onClick={() => onSelect(view, { entity: row.entity, id: row.id })}>
+        {row.entity === "node" ? (
+          <>
+            {item.data.label}
+            <small>{item.data.kind}{item.data.drillInto && ` · 詳細 ${item.data.drillInto}`}</small>
+          </>
+        ) : (
+          <>
+            {endpoint("接続元", item.source)}
+            {endpoint("接続先", item.target)}
+            {item.label && <small>関係 · {item.label}</small>}
+          </>
+        )}
+      </button>
+    );
+  };
+  return (
+    <details className="delta">
+      <summary>構成差分（{rows.length}件）</summary>
+      <p className="muted">
+        調査範囲が同じか確認してください。追加・除去はモデル内の ID の差です。項目を選ぶと図で確認できます。
+      </p>
+      <table className="review-table" aria-label="構成差分">
+        <thead>
+          <tr><th>変更前</th><th>変更内容</th><th>変更案</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={`${row.entity}:${row.id}`}>
+              <td data-label="変更前">{cell(row, "current")}</td>
+              <td data-label="変更内容">
+                <strong>{row.change}</strong>
+                <small>{row.entity === "node" ? "要素" : "関係"} · {row.id}</small>
+              </td>
+              <td data-label="変更案">{cell(row, "proposed")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   );
 };
 const Inspector = ({
@@ -868,6 +1171,11 @@ const App = ({ seed }) => {
   const { crossLayerEdges, drillTarget, layerEdges, layerKinds, layerNodes } =
     deriveLayerView(graph, layer, selected);
   const crossLayerEdgeIds = new Set(crossLayerEdges.map((e) => e.id));
+  const showItem = (item) => {
+    setFilter("ALL");
+    setSelection(item);
+    document.querySelector(".canvas").focus();
+  };
   const goToDrillTarget = () => {
     if (!drillTarget) {
       return;
@@ -1324,10 +1632,23 @@ const App = ({ seed }) => {
                 : "現状の訂正は右側に指摘してください"}
             </span>
           </section>
+          {layer === "business" && (
+            <BusinessDiagrams graph={graph} onSelect={showItem} />
+          )}
+          {layer === "architecture" && (
+            <ArchitectureDelta
+              models={doc.models}
+              onSelect={(side, item) => {
+                setView(side);
+                showItem(item);
+              }}
+            />
+          )}
           <div className="workspace">
             <section
               className="canvas"
-              aria-label={`${names[view]}の業務フロー`}
+              tabIndex={-1}
+              aria-label={`${names[view]}の${LAYERS.find((l) => l.id === layer).label}`}
             >
               <ReactFlow
                 key={`${view}-${layer}`}
@@ -1358,7 +1679,9 @@ const App = ({ seed }) => {
                     markerEnd: { type: MarkerType.ArrowClosed },
                     selected: selection?.id === e.id,
                     source: e.source,
-                    style: { stroke: "#50676b", strokeWidth: 1.6 },
+                    style: selection?.id === e.id
+                      ? { stroke: "#17645b", strokeWidth: 3.5 }
+                      : { stroke: "#50676b", strokeWidth: 1.6 },
                     target: e.target,
                   }))}
                 onNodesChange={onNodesChange}

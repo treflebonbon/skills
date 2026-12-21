@@ -6,6 +6,7 @@ import {
   decisionCard,
   validateDocument,
   verificationGraph,
+  rulesWithoutTests,
 } from "../src/model.mjs";
 import { example } from "./fixture.mjs";
 
@@ -221,4 +222,18 @@ test("判断カードの内容がverification.mdに出る", () => {
   assert.match(md, /- 守られなくなる範囲: 業務ルール: 規則 r2 \/ ユーザーストーリー: 物語 s2/u);
   assert.match(md, /- 守られなくなる範囲: 変化なし/u);
   assert.match(md, /- 保証しないこと: 保証範囲は未記入/u);
+});
+
+test("現行ルールのテスト紐付けは実行結果・代表例・候補・ストーリーと独立する", () => {
+  const d = doc();
+  const ids = () => rulesWithoutTests(d).map((r) => r.id);
+  assert.deepEqual(ids(), ["r2"]);
+  d.rules.push({ ...rule("r3"), model: "proposed" }, { ...rule("r4"), origin: "proposal" });
+  d.userStories[0].rules.push("r2");
+  d.verificationCandidates.push(candidate("c-new", { rule: "r2" }));
+  d.scenarios.push({ rules: ["r2"] });
+  assert.deepEqual(ids(), ["r2"]);
+  d.existingTests[0].rules.push("r2");
+  assert.deepEqual(ids(), []);
+  assert.deepEqual(rulesWithoutTests(example()), []);
 });

@@ -11,7 +11,7 @@
 | 代表例     | `id`・`title`     | `wiki` のモデルの `examples` から作る。`document` の受入条件が使う |
 | 用語       | `term`・`meaning` |                                                                    |
 
-全項目が次の 2 つを必ず持つ。欠けると `validateCore` が拒否する。
+`CoreItem` は全項目に共通する次の 2 項目を必須とし、`Core` は上表の種類ごとの必須項目も定める。`npm run typecheck` は `wiki`・`document` の `toCore` と `studio` の `studioToCore` の出力を検査する。実行時は `validateCore` が必須項目の欠落を拒否する。
 
 - `evidenceKind`: 根拠区分。`code-verified` / `approved-decision` / `inferred` / `unverified`。
 - `proposal`: 提案区分。`current`（現行）/ `proposed`（提案）。

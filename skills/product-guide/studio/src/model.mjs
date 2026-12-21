@@ -84,6 +84,13 @@ const VERIFICATION_ENTITIES = {
 // schemaVersion 2 documents carry no verification records; read them as empty.
 export const verificationOf = (doc) =>
   Object.fromEntries(VERIFICATION_KEYS.map((key) => [key, doc[key] ?? []]));
+export const rulesWithoutTests = (doc) => {
+  const { rules, existingTests } = verificationOf(doc);
+  const linked = new Set(existingTests.flatMap((test) => test.rules));
+  return rules.filter(
+    (r) => r.model === "current" && r.origin !== "proposal" && !linked.has(r.id)
+  );
+};
 // Derived, never stored: tests keeping no rule (orphans), and tests sharing a rule,
 // a boundary kind and a decided method (suspected duplicates). Shared by the HTML and Markdown.
 export const testFindings = (existingTests) => {
@@ -137,7 +144,7 @@ const evidence = (items) => {
   }
 };
 const provenance = (data) => {
-  need(object(data) && oneOf(ORIGINS, data.origin), "確度が不正です");
+  need(object(data) && oneOf(ORIGINS, data.origin), "根拠区分が不正です");
   evidence(data.evidence);
   need(
     data.origin !== "code" || data.evidence.length > 0,
@@ -174,6 +181,161 @@ const validateDrillInto = (node, nodeKinds) => {
     "ドリルダウン参照先が見つかりません"
   );
 };
+// Only explicitly ordered elements participate. Coordinates and array order are editorial.
+export const orderedDiagrams = (graph) => {
+  const process = [];
+  const sequence = [];
+  const stages = new Map();
+  const business = new Map();
+  const kinds = ["COMMAND", "EVENT", "READ_MODEL"];
+  for (const node of graph.nodes) {
+    const {
+      kind,
+      processStep: step,
+      eventStage: stage,
+      messageOrder,
+    } = node.data;
+    if (KINDS.includes(kind)) business.set(node.id, node.data);
+    need(messageOrder === undefined, "messageOrder は関係に指定してください");
+    if (step !== undefined) {
+      need(
+        kind === "PROCESS" &&
+          object(step) &&
+          [step.actor, step.input, step.output].every(nonempty) &&
+          Number.isSafeInteger(step.order),
+        "工程には PROCESS と順序・担当・入力・出力が必要です"
+      );
+      process.push(node);
+    }
+    if (stage !== undefined) {
+      need(
+        Number.isSafeInteger(stage) && stage > 0 && kinds.includes(kind),
+        "イベントの段階と要素の種別が不正です"
+      );
+      if (!stages.has(stage)) {
+        stages.set(stage, { COMMAND: [], EVENT: [], READ_MODEL: [] });
+      }
+      stages.get(stage)[kind].push(node);
+    }
+  }
+  process.sort((a, b) => a.data.processStep.order - b.data.processStep.order);
+  process.forEach((n, i) => {
+    const step = n.data.processStep;
+    need(step.order === i + 1, "工程順は 1 から連続させてください");
+    need(
+      !i || process[i - 1].data.processStep.output === step.input,
+      "入力は前工程の出力と一致させてください"
+    );
+  });
+  for (const edge of graph.edges) {
+    need(
+      edge.data.processStep === undefined && edge.data.eventStage === undefined,
+      "工程と段階は要素に指定してください"
+    );
+    const source = business.get(edge.source);
+    const target = business.get(edge.target);
+    if (
+      source?.eventStage !== undefined &&
+      target?.eventStage !== undefined &&
+      ((source.kind === "COMMAND" && target.kind === "EVENT") ||
+        (source.kind === "EVENT" && target.kind === "READ_MODEL"))
+    ) {
+      need(
+        source.eventStage === target.eventStage,
+        `関係 ${edge.id} の ${edge.source} と ${edge.target} は同じ段階にしてください`
+      );
+    }
+    if (edge.data.messageOrder === undefined) continue;
+    need(
+      source && target && edge.source !== edge.target && nonempty(edge.label),
+      "送受信には異なる業務要素とメッセージが必要です"
+    );
+    need(
+      Number.isSafeInteger(edge.data.messageOrder),
+      "メッセージ順は整数で指定してください"
+    );
+    sequence.push(edge);
+  }
+  sequence.sort((a, b) => a.data.messageOrder - b.data.messageOrder);
+  need(
+    sequence.every((e, i) => e.data.messageOrder === i + 1),
+    "メッセージ順は 1 から連続させてください"
+  );
+  const compareIds = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+  const ordered = [...stages]
+    .sort(([a], [b]) => a - b)
+    .map(([stage, { COMMAND: commands, EVENT: events, READ_MODEL: reads }]) => {
+      need(
+        commands.length && events.length && reads.length,
+        `段階 ${stage} に操作・イベント・参照モデルが必要です`
+      );
+      const operations = commands
+        .sort((a, b) => compareIds(a.id, b.id))
+        .map((command) => ({ command, branches: [] }));
+      const sources = new Map(
+        operations.map(({ command, branches }) => [command.id, branches])
+      );
+      const targets = new Map(reads.map((n) => [n.id, n]));
+      const readCounts = new Map();
+      // ID order keeps parallel branches stable without assigning them a time order.
+      events
+        .sort((a, b) => compareIds(a.id, b.id))
+        .forEach((event) => {
+          const triggers = graph.edges.filter(
+            (e) => sources.has(e.source) && e.target === event.id
+          );
+          const links = graph.edges.filter(
+            (e) => e.source === event.id && targets.has(e.target)
+          );
+          need(
+            triggers.length > 0,
+            `段階 ${stage} のイベント ${event.id} に操作からの関係が必要です`
+          );
+          need(
+            links.length > 0,
+            `段階 ${stage} のイベント ${event.id} に参照モデルへの関係が必要です`
+          );
+          links.sort((a, b) => compareIds(a.target, b.target));
+          const projections = links.map((edge, i) => {
+            const read = targets.get(edge.target);
+            need(
+              links[i - 1]?.target !== read.id,
+              `段階 ${stage} のイベント ${event.id} から参照モデル ${read.id} への関係が重複しています`
+            );
+            readCounts.set(read.id, (readCounts.get(read.id) ?? 0) + 1);
+            return { edge, read };
+          });
+          const seen = new Set();
+          for (const trigger of triggers) {
+            need(
+              !seen.has(trigger.source),
+              `段階 ${stage} の操作 ${trigger.source} からイベント ${event.id} への関係が重複しています`
+            );
+            seen.add(trigger.source);
+            sources.get(trigger.source).push({
+              trigger,
+              event,
+              projections,
+              shared: triggers.length > 1,
+            });
+          }
+        });
+      for (const { command, branches } of operations) {
+        need(
+          branches.length > 0,
+          `段階 ${stage} の操作 ${command.id} にイベントへの関係が必要です`
+        );
+      }
+      for (const id of targets.keys()) {
+        need(
+          readCounts.has(id),
+          `段階 ${stage} の ${id} はイベントから辿れない参照モデルです`
+        );
+      }
+      return { stage, operations, eventCount: events.length, readCounts };
+    });
+  return { process, sequence, stages: ordered };
+};
 const validateGraph = (graph, view) => {
   need(
     object(graph) && Array.isArray(graph.nodes) && Array.isArray(graph.edges),
@@ -203,6 +365,7 @@ const validateGraph = (graph, view) => {
     );
     need(text(edge.label), "関係の条件ラベルが必要です");
   }
+  orderedDiagrams(graph);
 };
 
 const validateComment = (comment) => {
@@ -754,7 +917,7 @@ export const validateDocument = (doc) => {
 };
 
 export const signature = (doc) => JSON.stringify(doc);
-const canonical = (value) =>
+export const canonical = (value) =>
   JSON.stringify(value, (_key, item) =>
     object(item)
       ? Object.fromEntries(
@@ -1441,6 +1604,40 @@ const byLayer = (graph) => {
   };
   return { cross, layers };
 };
+// Compare the recorded architecture only. Layout and evidence are not topology.
+const architectureChange = (entity, before, after) => {
+  if (!before) return "追加";
+  if (!after) return "除去";
+  if (entity === "edge") {
+    if (before.source !== after.source || before.target !== after.target) {
+      return "付け替え";
+    }
+    return before.label !== after.label ? "属性変更" : null;
+  }
+  return ["kind", "label", "drillInto"].some(
+    (key) => before.data[key] !== after.data[key]
+  ) ? "属性変更" : null;
+};
+
+export const architectureDelta = (models) => {
+  const before = byLayer(models.current).layers.get("architecture");
+  const after = byLayer(models.proposed).layers.get("architecture");
+  // An omitted layer carries no evidence of removal.
+  if (!before.nodes.length || !after.nodes.length) return null;
+  const rows = [];
+  for (const [entity, key] of [["node", "nodes"], ["edge", "edges"]]) {
+    const current = new Map(before[key].map((item) => [item.id, item]));
+    const proposed = new Map(after[key].map((item) => [item.id, item]));
+    for (const id of new Set([...current.keys(), ...proposed.keys()])) {
+      const a = current.get(id);
+      const b = proposed.get(id);
+      const change = architectureChange(entity, a, b);
+      if (change) rows.push({ change, current: a, entity, id, proposed: b });
+    }
+  }
+  return rows;
+};
+
 export const artifacts = (doc) => {
   const model = [
     `# ${md(doc.title)}`,

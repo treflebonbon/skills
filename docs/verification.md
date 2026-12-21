@@ -134,9 +134,33 @@ raw Codex の Bats は、[raw Codex の必要な環境](raw-codex-isolation.md#�
 - PATH 上で Nix store の実体に解決される `nix`、`bash`、`cat`、`git`、`codex`、`gh`、`bwrap`、`bun`、util-linux の `unshare`・`setpriv`、iproute2 の `ip`。
 - Nix でビルドした raw launcher の store path を指す `CODEX_RAW_LAUNCHER` と、その `sourceSha256` を指す `CODEX_RAW_LAUNCHER_SOURCE_SHA256`。 [利用側 flake の準備](raw-codex-launcher-proof.md#利用側-flake-と-45-への引継ぎ)
 
-## product-guide のブラウザ受入（人手）
+## product-guide のブラウザ受入
 
-`tests/bun/product-guide.test.ts` は CLI の終了コードと出力ファイルだけを検証します。表示は自動化しておらず、リリースの受入で人が次を確認し、結果と未確認の項目を記録します。
+リポジトリのルートで実行します。全件検査では HTML の生成前に Chromium、Firefox、WebKit を順に起動し、ページの作成と JavaScript の実行を確認して閉じます。失敗するとブラウザ名と原因を表示して停止します。どちらのコマンドも、現行の CLI と同梱の Studio テンプレートで 19 ページ（公開 wiki・document・Studio 各 6 例と内部 wiki 1 例）を生成し、Bun の Chromium 検査 2 件（印刷を含む）と下表の検査を実行します。
+
+| コマンド                                 | ブラウザ                  | 幅（px）                  | 検査数   |
+| ---------------------------------------- | ------------------------- | ------------------------- | -------- |
+| `npm run test:product-guide:browser`     | Chromium                  | 320、1280                 | 38 通り  |
+| `npm run test:product-guide:browser:all` | Chromium、Firefox、WebKit | 320、375、768、1280、1440 | 285 通り |
+
+PR の `product-guide-browser` は通常 38 通りです。product-guide 本体（Studio を含む）、関連する検査と入力例、共用 Bun、ルートの `package.json`、CI またはリリースの workflow に変更があれば、同じジョブで 285 通りを実行します。差分を取得できない場合は失敗します。release PR での CI 起動に依存せず、`main` 更新時も release-please の実行前に読み取り専用ジョブで 285 通りを検査します。失敗すると release PR の作成・更新と公開処理が止まります。
+
+- Bun の必須 2 件は各テストの完了記録で確認します。ほかのテストが成功しても必須のスキップは失敗です。
+- ブラウザごとに公開 wiki（`public`）、内部 wiki（`internal`）、`document`、`studio` の成功数と予定数を表示します。ブラウザ・形式・例名・幅の組み合わせを照合し、重複、予定外、未実行があれば合計が同じでも失敗します。表示検査で失敗すると、その組み合わせと原因を表示して停止します。
+- wiki と document では食い違いの冒頭通知と巻末へのリンク、判断の保留、未確認手順の除外、長い担当名と送受信者名、入れ子の長い業務区分名、工程の入出力を扱い、本文と図の採番、図種、説明、文字のはみ出しを検査します。工程図の例では、用語説明が確認日・画面上の表記・引用符のない操作名・文書の機能 ID に混ざらず、本文の初出に付くことを検査します。内部 wiki では根拠欄を開き、パスと注記が保たれることも確認します。通常の Bun テストでも公開版・内部版・文書版で、各図の SVG と本文・代替リスト・遷移表・キャプションの整合を確認します。
+- Studio では単一操作、イベントと参照モデルの分岐、複数操作、分岐の併用、イベントの共有、複数段階で、表示の重なりとレビュー対象の選択を検査します。失敗時はログのブラウザとバージョン、形式、例名、幅を確認します。
+
+### ブラウザの選び方
+
+- 導入済みの Playwright を指定するには、`PRODUCT_GUIDE_PLAYWRIGHT_MODULE` に `index.mjs` の絶対パスを設定します。`STUDIO_PLAYWRIGHT_MODULE` も利用できます。明示指定が最優先です。ブラウザ本体を別に配置した場合は `PLAYWRIGHT_BROWSERS_PATH` を指定します。
+- Nix シェルまたは Nix の Node.js では、Studio の `package-lock.json` と同じ版の `playwright-core` と、必要なブラウザのリビジョンが揃った `playwright-browsers` を Nix ストアから選びます。同じ版の候補が複数ある場合は、ブラウザ情報を読み取れない候補や必要な情報が欠けた候補を飛ばします。選択した版とパスをログに表示し、ブラウザのホームには一時ディレクトリを使います。全件検査では Mesa の EGL と DRI が揃えば、未設定の描画用環境変数を補います。
+- Ubuntu CI では従来どおり一時ディレクトリで `npm ci` と `playwright install --with-deps` を実行します。ローカルで対応する Nix 版が見つからない場合は、固定版の Playwright とブラウザを取得します。OS の依存ライブラリは自動で導入しません。
+
+WebKit の起動確認で `libxslt.so.1` などの不足が出た場合は、エラーにある実行パスを確認します。`~/.cache/ms-playwright` はダウンロード版です。Nix では対応するブラウザ一式と Mesa を用意し、手動指定が自動選択を妨げていないか確認します。手動で描画を設定する場合は `LIBGL_ALWAYS_SOFTWARE=1`、`EGL_PLATFORM=surfaceless`、`WEBKIT_DISABLE_COMPOSITING_MODE=1` を使い、`__EGL_VENDOR_LIBRARY_FILENAMES` と `LIBGL_DRIVERS_PATH` を同じ Mesa の `share/glvnd/egl_vendor.d/50_mesa.json` と `lib/dri` に向けます。
+
+### リリース時の手動確認
+
+実データの読みやすさや実機の Safari など、上記の自動検査で扱わない項目は人が確認し、結果と未確認の項目を記録します。
 
 1. 実在の機能（このリポジトリ自身）のモデルから `internal` と `public` を生成し（全図種が揃わなければ補助の fixture で補う）、`index.html` だけをブラウザで開く。
 2. ネットワークを遮断した状態で開き、外部読込みの失敗や欠けた表示がないこと。
@@ -338,7 +362,7 @@ Claude の Read は対応する tool result、Antigravity の read_file は完�
 
 1. `main` に版へ影響する変更（`feat`、`fix`、破壊的変更）が merge（squash）されると、release-please が release PR（`chore(main): release <版>`）を作ります。版の更新と `CHANGELOG.md` の更新（初回は新規作成）が含まれます。`chore` や `docs` だけでは、release PR は作られません。
 2. release PR の head で、上の「受入で確認すること」を行い、結果を [Issue #540](https://github.com/treflebonbon/dotfiles/issues/540) に記録します。
-3. 受入が済んだら release PR を merge します（これがリリースです）。tag `v<版>` と GitHub release が自動で作られます。
+3. 受入が済んだら release PR を merge します（これがリリースです）。上記のブラウザ検査の成功後に tag `v<版>` と GitHub release が自動で作られます。
 
 版は、1.0 になる前は `feat` と `fix` で patch、破壊的変更で minor が上がります。PR タイトルは Conventional Commits にします（`PR タイトル` workflow の `conventional-commits` が検査します）。版の場所 4 つ（`plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`package.json`）は release-please が更新するので、手で版を上げません。`tests/bun/package-contract.test.ts` が、4 つが一致し、`release-please-config.json` が 4 つすべてを更新対象にしていることを検査します。
 

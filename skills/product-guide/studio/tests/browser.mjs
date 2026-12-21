@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { example } from "./fixture.mjs";
+import { orderedExample } from "./fixture.mjs";
 
 const { join } = path;
 
@@ -16,7 +16,11 @@ const { chromium } = await import(
   process.env.STUDIO_PLAYWRIGHT_MODULE || "playwright"
 );
 const dir = await mkdtemp(join(tmpdir(), "domain-studio-check-"));
-const base = example();
+const base = orderedExample({
+  multipleCommands: true,
+  branch: true,
+  multipleReads: true,
+});
 base.models.current.nodes[0].data.label =
   "依頼 <script>window.pwned=1</script>";
 base.models.proposed.nodes[0].data.label =
@@ -77,6 +81,91 @@ try {
   });
   page.on("dialog", (d) => d.accept());
   await page.goto(pathToFileURL(output).href);
+  const panels = page.locator(".business-diagram");
+  assert.equal(await panels.count(), 3);
+  for (const [title, label, id] of [
+    ["工程図", "申請する", "node:apply"],
+    ["シーケンス図", "受付番号を返す", "edge:reply"],
+    ["イベントモデリング", "申請一覧", "node:read"],
+  ]) {
+    const panel = panels.filter({ hasText: title });
+    await panel.locator("summary").click();
+    await page.setViewportSize({ width: 320, height: 840 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth
+      )
+    );
+    if (title === "イベントモデリング") {
+      assert.equal(
+        await panel
+          .getByRole("button", { name: /操作 申請を受け付ける/u })
+          .count(),
+        1
+      );
+      const withdrawal = panel.getByRole("group", { name: "申請を取り下げる" });
+      assert.equal(await withdrawal.getByRole("button").count(), 5);
+      await withdrawal.getByRole("button", { name: /申請を取り下げる/u }).click();
+      assert.equal(
+        await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+        "node:withdraw"
+      );
+      for (const [name, value] of [
+        [/^取下げ AI/u, "edge:cancel"],
+        [/申請を取り下げた/u, "node:withdrawn"],
+        [/履歴に追加/u, "edge:archive"],
+        [/取下げ履歴/u, "node:withdrawals"],
+      ]) {
+        await withdrawal.getByRole("button", { name }).press("Enter");
+        assert.equal(
+          await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+          value
+        );
+      }
+      const first = panel.getByRole("group", { name: "申請を受理した" });
+      assert.equal(
+        await first.getByRole("button", { name: /申請を受理した/u }).count(),
+        1
+      );
+      await first.getByRole("button", { name: /集計/u }).press("Enter");
+      assert.equal(
+        await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+        "edge:count"
+      );
+      await first.getByRole("button", { name: /日別の受付件数/u }).click();
+      assert.equal(
+        await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+        "node:totals"
+      );
+      await first.getByRole("button", { name: /申請一覧/u }).click();
+      assert.equal(
+        await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+        "node:read"
+      );
+      const branch = panel.getByRole("group", { name: "受付通知を送信した" });
+      assert.equal(await branch.getByRole("button").count(), 4);
+      assert.equal(await branch.getByText("申請一覧").count(), 0);
+      for (const [name, value] of [
+        [/^通知 AI/u, "edge:notify"],
+        [/受付通知を送信した/u, "node:notified"],
+        [/履歴に記録/u, "edge:log"],
+        [/通知履歴/u, "node:history"],
+      ]) {
+        await branch.getByRole("button", { name }).press("Enter");
+        assert.equal(
+          await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+          value
+        );
+      }
+    }
+    await panel.getByRole("button").filter({ hasText: label }).press("Enter");
+    assert.equal(
+      await page.getByLabel("レビュー対象", { exact: true }).inputValue(),
+      id
+    );
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await panel.locator("summary").click();
+  }
   const header = page.locator(".topbar p");
   assert.equal(await header.isVisible(), true);
   assert.match(

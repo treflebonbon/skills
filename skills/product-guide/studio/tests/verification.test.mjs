@@ -178,7 +178,7 @@ test("既存テストは読んだ位置・現状の業務ルール・検証の�
       (d) => {
         d.existingTests[0].boundary.origin = "unknown";
       },
-      /確度が不正/u,
+      /根拠区分が不正です/u,
     ],
     [
       (d) => {
@@ -705,7 +705,7 @@ test("PROPERTYの検証候補は保留でも性質の4項目を必須とし、�
       [{ property: property({ preconditions: [""] }) }, invalid],
       [{ property: property({ inputs: [] }) }, invalid],
       [{ property: property({ inputs: "受諾の回数" }) }, invalid],
-      [{ property: property({ origin: "test" }) }, /確度が不正/u],
+      [{ property: property({ origin: "test" }) }, /根拠区分が不正です/u],
       [{ property: property({ origin: "code" }) }, /根拠が必要/u],
       [{ method: "TIA" }, /検証手法が不正です/u],
       [{ method: undefined }, /性質にはmethod: PROPERTYが必要です/u],
@@ -918,7 +918,7 @@ test("列挙値は文字列だけを受け付け、配列に包んだ値で検�
       (d) => {
         d.rules[0].origin = ["code"];
       },
-      /確度が不正/u,
+      /根拠区分が不正です/u,
     ],
     [
       (d) => {

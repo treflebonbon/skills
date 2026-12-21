@@ -5,6 +5,7 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noEmit": true,
+    "allowJs": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "types": ["bun"],
@@ -14,6 +15,7 @@
   "include": [
     "./**/*.ts",
     "../../skills/product-guide/scripts/*.ts",
+    "../../skills/product-guide/studio/src/to-core.mjs",
     "../../skills/ui-grill-with-docs/scripts/*.ts",
     "../../tests/bun/**/*.ts",
     "../../tests/helpers/*.ts",
