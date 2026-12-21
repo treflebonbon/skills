@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.5.0](https://github.com/treflebonbon/skills/compare/v0.4.6...v0.5.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* unify product-guide entry and remove domain-modeling-studio ([#249](https://github.com/treflebonbon/skills/issues/249))
+
+### Features
+
+* **product-guide:** add the document format ([#252](https://github.com/treflebonbon/skills/issues/252)) ([7ffb748](https://github.com/treflebonbon/skills/commit/7ffb748d3fa4fa0443027241b87bf3c852c52008))
+* **product-guide:** add visual rules and generation-time figure checks to wiki ([#250](https://github.com/treflebonbon/skills/issues/250)) ([31bede0](https://github.com/treflebonbon/skills/commit/31bede010768f53650d24b0a7dd24928dcf5754b))
+* **product-guide:** improve guide prose, diagrams and evidence display ([#239](https://github.com/treflebonbon/skills/issues/239)) ([cb99cf9](https://github.com/treflebonbon/skills/commit/cb99cf9d38d8bc2425607ae64da0a532adba165c))
+* **product-guide:** introduce the common core and generate wiki from it ([#251](https://github.com/treflebonbon/skills/issues/251)) ([81f5d4c](https://github.com/treflebonbon/skills/commit/81f5d4cca2ed641f97df51b0b115baa809f74f83))
+* **product-guide:** support branching diagrams and verify cross-browser rendering ([#258](https://github.com/treflebonbon/skills/issues/258)) ([4b773e3](https://github.com/treflebonbon/skills/commit/4b773e3321333fd4da18e1a55f50aae530d5a59f))
+* unify product-guide entry and remove domain-modeling-studio ([#249](https://github.com/treflebonbon/skills/issues/249)) ([d3ae01d](https://github.com/treflebonbon/skills/commit/d3ae01d8a245b78baf8556c0f26bee94893258da))
+
+
+### Bug Fixes
+
+* **ci:** publish releases only from the checked main head ([#260](https://github.com/treflebonbon/skills/issues/260)) ([e23d804](https://github.com/treflebonbon/skills/commit/e23d804878e4347d943e0eb3761f244db01e2a48))
+
 ## [0.4.6](https://github.com/treflebonbon/skills/compare/v0.4.5...v0.4.6) (2026-12-13)
 
 
