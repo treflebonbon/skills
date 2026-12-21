@@ -27,7 +27,8 @@ The JSON document is the editable model, not raw React Flow props. The UI projec
   "unresolved": [],
   "rules": [],
   "existingTests": [],
-  "verificationCandidates": []
+  "verificationCandidates": [],
+  "userStories": []
 }
 ```
 
@@ -71,6 +72,28 @@ Glossary entry: `{ "term": "依頼", "definition": "業務上の意味", "status
 Scenario: `{ "id": "expiry", "title": "満了した依頼を拒否する", "model": "current", "status": "draft", "given": ["依頼が満了した"], "when": "受諾する", "then": ["拒否される"], "evidence": [] }`. `model` is current/proposed, status is confirmed/draft; confirmed requires evidence. `confirmed` means the scenario is grounded in inspected source (it needs evidence) — it is not human agreement and not an executed passing test; set it only with that evidence, otherwise leave `draft`; a type declaration alone is not that evidence, and a value taken from a stub grounds a scenario only for that stub: state it in the `given`, and keep `draft` when the behavior depends on the real implementation. A scenario whose `given` is a stub's output is `draft` by default, with the stub named in `given`; a same-repository callee that decides the `given` counts as a stub only when it is placeholder behavior (it returns fixed values or is `declare`-only); a real implementation that branches on its input and whose body you read is not a stub, and its lines are the evidence. Standard-library behavior you did not read in source does not ground `confirmed`. In prose, call it 根拠付き, as the page does, and do not use 確認済み. Use concrete boundaries and known exceptions. Mark unknowns explicitly; never synthesize an imaginary failure event. Optional `rules` (schemaVersion 4) lists the rule IDs the scenario is a representative example of: a `current` scenario names current rules only, a `proposed` scenario current or proposed ones. `scenarios.feature` writes `# 業務ルール: <id>` above each such scenario, and `verification.md` and the **検証** tab list it under each rule.
 
 Change candidate: `{ "id": "clarify-expiry", "title": "期限の案内を改善する", "reason": "合意した変更理由と検討事項", "status": "proposed", "evidence": [] }`. `status` is proposed/agreed. Evidence lists affected source locations. Changes are not implemented by the modeling skill.
+
+## 業務フローの補助図
+
+`models.current` と `models.proposed` ごとに、既存の業務要素・関係の `data` に次の任意項目を追加できる。追加した内容もその要素や関係の `origin` と `evidence` で裏付ける。画面座標や JSON の並び順から順序を補わない。項目を指定した図だけが業務フローの上に表示される。図の項目を選ぶとレビュー対象が切り替わる。
+
+| 図 | 指定先と例 | 読み方と検査 |
+| --- | --- | --- |
+| 工程図 | `PROCESS` の `data.processStep` に `{"order":1,"actor":"申請者","input":"原票","output":"申請書"}` | `data.label` が作業名。各工程の入力は直前の出力と同じ成果物名にする |
+| シーケンス図 | 業務要素間の辺の `data.messageOrder` に `1` | 異なる送信元と宛先を `source` と `target`、メッセージを空でない `label` に書く。応答は別の辺にする |
+| イベントモデリング | `COMMAND`、`EVENT`、`READ_MODEL` の `data.eventStage` に同じ正の整数を指定 | 段階ごとに操作、イベント、参照モデルをそれぞれ 1 件以上指定する。段階番号の昇順で示す |
+
+同じ段階の中で、各操作からその操作で起きるイベントへ、各イベントから更新する参照モデルへ有向辺を引く。各操作と各イベントには接続先が 1 件以上必要になる。同じ組み合わせの辺の重複や、どの操作からも辿れないイベントや参照モデルは認めない。操作、操作ごとのイベント、イベントごとの参照先はそれぞれ ID 順に表示する。表示順から発生順や排他条件は判断できない。
+
+操作からイベントへの辺と、イベントから参照モデルへの辺では、両端に指定した `eventStage` が異なると入力エラーになる。その他の段階間の辺は業務フローで扱い、イベントモデリング図には表示しない。
+
+[orderedExample({ multipleCommands: true })](../tests/fixture.mjs) は「申請を受け付ける」と「申請を取り下げる」を段階 1 に並べる。複数の操作から同じイベントが起きる場合は、各操作から同じイベント ID に接続する。各操作の下にそのイベントを「共有」と ID 付きで表示し、段階のイベント数には 1 件として数える。
+
+例えば [orderedExample({ multipleReads: true })](../tests/fixture.mjs) は「申請を受理した」から「申請一覧」と「日別の受付件数」へ分岐する。操作ごとにイベントは 1 回だけ表示し、参照先ごとに関係と参照モデルを選択できる。
+
+[orderedExample({ branch: true })](../tests/fixture.mjs) は「申請を受け付ける」から「申請を受理した」と「受付通知を送信した」へ分岐する。前者は「申請一覧」、後者は「通知履歴」に反映する。複数のイベントが同じ参照モデルを更新する場合は同じ ID を接続先に使う。各枝に「共有」と ID が表示され、どの枝からも同じ要素を選択できる。`multipleCommands`、`branch`、`multipleReads` は入力例の生成時に併用できる。
+
+工程順とメッセージ順は、それぞれ 1 からの連番にする。段階間の因果や返信は自動で作らない。順序の変更や段階の追加・削除で複数の項目が変わる場合は、整合する形でモデルをまとめて更新する。入力例は [orderedExample](../tests/fixture.mjs) を参照する。
 
 ## Verification (schemaVersion 4 and 5)
 
@@ -123,6 +146,6 @@ The generator writes new files only. Five outputs are `model.md` (a per-layer Me
 - Rules become core rules. `origin` maps to the evidence kind (`code`→`code-verified`, `agreement`→`approved-decision`, `inference`→`inferred`, `proposal`→`unverified`). The proposal kind is `proposed` when `origin` is `proposal` or the rule's `model` is `proposed`, otherwise `current`.
 - Scenarios become core examples (representative examples). A `confirmed` scenario is `code-verified`, a `draft` one `unverified`. The proposal kind follows `model`.
 - Glossary entries become core terms. `confirmed` is `approved-decision`, `draft` is `unverified`; the proposal kind is `current`. An entry with an empty definition is valid in studio but cannot be a core term, so it is left out of the core and listed in `skipped`.
-- Nodes and edges stay in the graph layer. Each gets an evidence kind from its `origin`. A `models.current` item is `current`. A `models.proposed` item is `current` when the same ID in `models.current` has identical content (an unchanged copy), otherwise `proposed`.
+- Nodes and edges stay in the graph layer. Each gets an evidence kind from its `origin`. An `origin` of `proposal` always makes the item `proposed`, even in `models.current` or in an unchanged copy. For all other origins, items in `models.current` are `current`. Items in `models.proposed` are `current` only when the same ID in `models.current` has identical content. Otherwise they are `proposed`.
 - `retired` records, comments, the verification records (existing tests, candidates, user stories) and the edit round trip stay in the studio layer. They are returned as they are, or not at all, and never enter the core.
 - Studio has no feature concept, so the core's `features` is empty.

@@ -106,6 +106,21 @@ test("グラフ層の項目も、origin から根拠区分を持つ。origin が
   assert.deepEqual([at("proposed", "request").evidenceKind, at("proposed", "request").proposal], ["unverified", "proposed"]);
 });
 
+test("origin が proposal の節点と辺は、現行と同一のコピーでも両方が提案になる", () => {
+  const doc = example();
+  for (const model of Object.values(doc.models)) {
+    model.nodes[0].data.origin = "proposal";
+    model.edges[0].data.origin = "proposal";
+  }
+  const { graph } = studioToCore(doc);
+  for (const id of ["request", "request-accept"]) {
+    assert.deepEqual(
+      graph.filter((item) => item.id === id).map((item) => [item.view, item.proposal]),
+      [["current", "proposed"], ["proposed", "proposed"]]
+    );
+  }
+});
+
 test("retired は studio の層に残り、コアに入らない。文書は変更されない", () => {
   const doc = document();
   doc.retired = [{ entity: "node", item: structuredClone(doc.models.proposed.nodes[0]), view: "proposed" }];

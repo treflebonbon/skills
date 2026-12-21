@@ -92,9 +92,42 @@ try {
     await page.locator('.react-flow__node[data-id="checkout-flow"]').count(),
     0
   );
-  await page
-    .getByLabel("レビュー対象", { exact: true })
-    .selectOption(`node:${tsModuleId}`);
+  const checkNarrowTable = async (table) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const fits = await table.evaluate((el) =>
+      document.documentElement.scrollWidth <= innerWidth &&
+      el.getBoundingClientRect().right <= innerWidth &&
+      [...el.querySelectorAll("td, button")].every((c) => c.scrollWidth <= c.clientWidth + 1)
+    );
+    assert.ok(fits);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  };
+  step("構成差分");
+  const target = page.getByLabel("レビュー対象", { exact: true });
+  const dependency = doc.models.current.edges.find((e) => e.source === tsModuleId);
+  const other = doc.models.current.nodes.find((n) => n.data.kind === "MODULE" && n.id !== tsModuleId);
+  await page.getByText("構成差分（0件）", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "改善案", exact: true }).click();
+  await target.selectOption(`edge:${dependency.id}`);
+  const destination = page.getByLabel("接続先", { exact: true });
+  await destination.selectOption(other.id);
+  await page.getByText("構成差分（1件）", { exact: true }).click();
+  const delta = page.getByRole("table", { name: "構成差分" });
+  assert.equal(await delta.locator("tbody tr").count(), 1);
+  assert.match(await delta.innerText(), /付け替え/u);
+  await checkNarrowTable(delta);
+  await page.getByLabel("種別フィルター").selectOption("MODULE");
+  for (const [index, id] of [dependency.target, other.id].entries()) {
+    await delta.getByRole("button").nth(index).press("Enter");
+    assert.equal(await target.inputValue(), `edge:${dependency.id}`);
+    assert.equal(await destination.inputValue(), id);
+    assert.equal(await page.getByLabel("種別フィルター").inputValue(), "ALL");
+    await page.locator(".canvas .react-flow__edge.selected").waitFor({ state: "attached" });
+  }
+  await page.getByRole("button", { name: "元に戻す" }).click();
+  await page.getByText("構成差分（0件）", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "現状", exact: true }).click();
+  await target.selectOption(`node:${tsModuleId}`);
   await page
     .getByRole("button", { exact: true, name: "ドリルダウン: 確定応答を返す" })
     .click();
@@ -330,7 +363,16 @@ try {
   await page.getByLabel("指摘を入力").fill("予約の再試行があるならQuintを検討し直す");
   await page.getByRole("button", { exact: true, name: "指摘を追加" }).click();
   const confirmedRule = page.locator('[data-rule="rule-confirmed"]');
-  await confirmedRule.locator(":scope > summary").click();
+  step("既存テストの紐付けがない現行ルール");
+  const gaps = page.getByRole("table", { name: /既存テストの紐付けがない現行ルール/u });
+  assert.equal(await gaps.locator("tbody tr").count(), 1);
+  await checkNarrowTable(gaps);
+  const gapText = await gaps.innerText();
+  assert.match(gapText, /ts-success-end/u);
+  assert.match(gapText, /請求成功時だけ確定することを検証する/u);
+  await gaps.getByRole("button").press("Enter");
+  assert.equal(await confirmedRule.getAttribute("open"), "");
+  assert.equal(await confirmedRule.locator(":scope > summary:focus").count(), 1);
   const mbtText = await confirmedRule
     .getByLabel("検証手法: モデルベーステスト", { exact: true })
     .innerText();

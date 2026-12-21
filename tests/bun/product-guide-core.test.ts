@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import {
+  type Core,
+  type CoreItem,
   EVIDENCE_KINDS,
+  PROPOSALS,
   evidenceKindOfOrigin,
   isConfirmed,
   proposalOfStudioItem,
@@ -9,7 +12,7 @@ import {
   validateCore,
 } from "../../skills/product-guide/core/core.mjs";
 
-const core = (patch: Record<string, unknown> = {}) => ({
+const core: Core = {
   features: [
     { name: "申請", availability: "available", evidenceKind: "code-verified", proposal: "current" },
   ],
@@ -32,15 +35,14 @@ const core = (patch: Record<string, unknown> = {}) => ({
       proposal: "current",
     },
   ],
-  ...patch,
-});
+};
 
 test("origin は根拠区分へ読み替える", () => {
   expect(evidenceKindOfOrigin("code")).toBe("code-verified");
   expect(evidenceKindOfOrigin("agreement")).toBe("approved-decision");
   expect(evidenceKindOfOrigin("inference")).toBe("inferred");
   expect(evidenceKindOfOrigin("proposal")).toBe("unverified");
-  expect(() => evidenceKindOfOrigin("guess")).toThrow();
+  expect(() => evidenceKindOfOrigin("guess")).toThrow("未知の origin です: guess");
   expect(EVIDENCE_KINDS).toHaveLength(4);
 });
 
@@ -69,7 +71,8 @@ test("複数の根拠は、最も強い区分で代表させる。確認済み�
     "approved-decision",
   );
   expect(strongestEvidence(["inferred", "code-verified"])).toBe("code-verified");
-  expect(() => strongestEvidence([])).toThrow();
+  expect(strongestEvidence(["inferred"])).toBe("inferred");
+  expect(() => strongestEvidence([])).toThrow("根拠区分の一覧が空か、未知の値を含みます");
   // 根拠が非常に多くても、引数の上限で落ちない
   expect(strongestEvidence(Array(300_000).fill("inferred"))).toBe("inferred");
   expect(isConfirmed("code-verified")).toBe(true);
@@ -79,32 +82,30 @@ test("複数の根拠は、最も強い区分で代表させる。確認済み�
 });
 
 test("完全なコアは通る", () => {
-  expect(validateCore(core())).toEqual([]);
+  expect(validateCore(core)).toEqual([]);
 });
 
 test("全項目が根拠区分と提案区分を持つ。欠けると拒否する", () => {
-  for (const kind of ["features", "rules", "examples", "terms"]) {
-    const [item] = (core() as Record<string, Record<string, unknown>[]>)[kind]!;
-    for (const key of ["evidenceKind", "proposal"]) {
-      const { [key]: _drop, ...rest } = item!;
-      const errors = validateCore(core({ [kind]: [rest] }));
-      expect(errors.join("\n")).toContain(key);
+  for (const kind of ["features", "rules", "examples", "terms"] as const) {
+    const item: Required<CoreItem> = core[kind][0];
+    for (const [key, values, invalid] of [
+      ["evidenceKind", EVIDENCE_KINDS, "guess"],
+      ["proposal", PROPOSALS, "retired"],
+    ] as const) {
+      const { [key]: _drop, ...rest } = item;
+      const reason = `core.${kind}[0].${key}: ${values.join(" / ")} のいずれかが必要です`;
+      expect(validateCore({ ...core, [kind]: [rest] })).toEqual([reason]);
+      expect(validateCore({ ...core, [kind]: [{ ...item, [key]: invalid }] })).toEqual([reason]);
     }
-    expect(
-      validateCore(core({ [kind]: [{ ...item, evidenceKind: "guess" }] })).length,
-    ).toBeGreaterThan(0);
-    expect(
-      validateCore(core({ [kind]: [{ ...item, proposal: "retired" }] })).length,
-    ).toBeGreaterThan(0);
   }
 });
 
 test("提供状況が提案の機能は、提案区分が現行だと拒否する", () => {
   const f = { name: "自動仕訳", availability: "proposed", evidenceKind: "inferred" };
-  expect(validateCore(core({ features: [{ ...f, proposal: "current" }] })).join("\n")).toContain(
+  expect(validateCore({ ...core, features: [{ ...f, proposal: "current" }] }).join("\n")).toContain(
     "提案",
   );
-  expect(validateCore(core({ features: [{ ...f, proposal: "proposed" }] }))).toEqual([]);
+  expect(validateCore({ ...core, features: [{ ...f, proposal: "proposed" }] })).toEqual([]);
 });
 
 test("コアは Bun と Node の両方で読める素の ESM である", () => {

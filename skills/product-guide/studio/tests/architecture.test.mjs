@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { generateArchitecture } from "../scripts/generate-architecture.mjs";
-import { validateDocument } from "../src/model.mjs";
+import { architectureDelta, validateDocument } from "../src/model.mjs";
 import { example } from "./fixture.mjs";
 
 const REVISION = "a".repeat(40);
@@ -165,4 +165,38 @@ test("不正なrevision・リポジトリ外へ出るseedパスを拒否する",
       }),
     /seed/u
   );
+});
+
+test("構成差分は同じIDを比較し、座標・根拠・他レイヤーの変化を除く", () => {
+  const { models } = example();
+  const { current, proposed } = models;
+  const mod = current.nodes.find((n) => n.data.kind === "MODULE");
+  const copy = proposed.nodes.find((n) => n.id === mod.id);
+  copy.position.x += 60;
+  copy.data.origin = "proposal";
+  proposed.nodes[0].data.label = "変更した業務";
+  assert.deepEqual(architectureDelta(models), []);
+  copy.data.label = "新しい受付";
+  assert.deepEqual(architectureDelta(models).map((r) => r.change), ["属性変更"]);
+  copy.id = "other";
+  copy.data.label = mod.data.label;
+  assert.deepEqual(architectureDelta(models).map((r) => r.change), ["除去", "追加"]);
+  proposed.nodes = proposed.nodes.filter((n) => n !== copy);
+  assert.equal(architectureDelta(models), null);
+});
+
+test("構成差分は同じ辺の接続変更を1件とし、同名の別IDも区別する", () => {
+  const { models } = example();
+  for (const graph of Object.values(models)) {
+    for (const id of ["a", "b"]) {
+      graph.nodes.push({ id, data: { kind: "EXTERNAL", label: "接続先" } });
+    }
+    graph.edges.push({ id: "link", source: "accept-module", target: "a", label: "参照" });
+  }
+  models.proposed.edges.at(-1).target = "b";
+  const rows = architectureDelta(models);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].change, "付け替え");
+  assert.equal(rows[0].current.target, "a");
+  assert.equal(rows[0].proposed.target, "b");
 });

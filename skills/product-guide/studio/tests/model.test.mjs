@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
   validateDocument,
+  orderedDiagrams,
   editItem,
   removeItem,
   reconcile,
@@ -12,7 +13,7 @@ import {
   feedback,
   artifacts,
 } from "../src/model.mjs";
-import { example } from "./fixture.mjs";
+import { example, orderedExample } from "./fixture.mjs";
 import {
   checkoutFunctionFlow,
   edge,
@@ -21,6 +22,16 @@ import {
   TS_PATH,
   RS_PATH,
 } from "./fixtures/checkout-flow.mjs";
+
+test("モデル仕様の冒頭の JSON をそのまま読み込める", () => {
+  const spec = readFileSync(
+    new URL("../references/model.md", import.meta.url),
+    "utf8"
+  );
+  const sample = spec.match(/```json\s+([\s\S]*?)```/u);
+  assert.ok(sample, "モデルの入力例が見つかりません");
+  assert.equal(validateDocument(JSON.parse(sample[1])).schemaVersion, 5);
+});
 
 test("モデルを受け取り、壊れた接続・重複ID・根拠のない事実を拒否する", () => {
   assert.equal(validateDocument(example()).title, "架空の依頼業務");
@@ -857,4 +868,241 @@ test("studio は文書規則を機械検査しない。曖昧語や長い文で�
   // 曖昧語を含み、句点なしで 60 字を超える 1 文。wiki と document の validate なら拒否される。
   doc.unresolved = ["適宜、確認するなど、基本的にはそうする場合がある" + "長い文".repeat(30) + "。"];
   assert.doesNotThrow(() => validateDocument(doc));
+});
+
+test("業務図は明示した順序と因果を使い、位置や未指定の関係に依存しない", () => {
+  const d = validateDocument(orderedExample());
+  const view = orderedDiagrams(d.models.current);
+  assert.deepEqual(
+    view.process.map((n) => n.id),
+    ["apply", "check"]
+  );
+  assert.deepEqual(
+    view.sequence.map((e) => e.id),
+    ["send", "reply"]
+  );
+  const [{ command, branches }] = view.stages[0].operations;
+  assert.equal(branches.length, 1);
+  const [{ trigger, event, projections }] = branches;
+  assert.equal(projections.length, 1);
+  const [{ edge: projection, read }] = projections;
+  assert.deepEqual([command.id, event.id, read.id], ["start", "done", "read"]);
+  assert.deepEqual([trigger.id, projection.id], ["acceptance", "record"]);
+  assert.deepEqual(orderedDiagrams(d.models.proposed), {
+    process: [],
+    sequence: [],
+    stages: [],
+  });
+});
+test("工程の入出力の不一致・メッセージ順の重複・因果の逆転を拒否する", () => {
+  const d = orderedExample();
+  const g = d.models.current;
+  const step = g.nodes.find((n) => n.id === "check").data.processStep;
+  step.input = "結果";
+  assert.throws(() => validateDocument(d), /前工程/u);
+  step.input = "申請書";
+  const reply = g.edges.find((e) => e.id === "reply");
+  reply.data.messageOrder = 1;
+  assert.throws(() => validateDocument(d), /メッセージ順/u);
+  reply.data.messageOrder = 2;
+  const e = g.edges.find((e) => e.id === "record");
+  [e.source, e.target] = [e.target, e.source];
+  assert.throws(() => validateDocument(d), /段階 1/u);
+  [e.source, e.target] = [e.target, e.source];
+  validateDocument(d);
+});
+
+test("業務図の項目の指定先、順序、段階の構成を検査する", () => {
+  const check = (patch, reason) => {
+    const d = orderedExample();
+    validateDocument(d);
+    const g = d.models.current;
+    patch(
+      (id) => g.nodes.find((n) => n.id === id).data,
+      g.edges.find((e) => e.id === "send")
+    );
+    assert.throws(() => validateDocument(d), reason);
+  };
+  check((n) => {
+    n("start").messageOrder = 1;
+  }, /messageOrder は関係に指定/u);
+  check((n) => {
+    n("apply").processStep.actor = " ";
+  }, /工程には PROCESS と順序・担当・入力・出力/u);
+  check((n) => {
+    n("check").processStep.order = 3;
+  }, /工程順は 1 から連続/u);
+  check((_, e) => {
+    e.data.eventStage = 1;
+  }, /工程と段階は要素に指定/u);
+  check((_, e) => {
+    e.target = e.source;
+  }, /送受信には異なる業務要素とメッセージ/u);
+  check((_, e) => {
+    e.data.messageOrder = "1";
+  }, /メッセージ順は整数/u);
+  check((n) => {
+    n("start").eventStage = 0;
+  }, /イベントの段階と要素の種別/u);
+  check((n) => {
+    n("request").eventStage = 1;
+  }, /段階 1.*操作 request.*イベント/u);
+  check((n) => {
+    delete n("done").eventStage;
+  }, /段階 1 に操作・イベント・参照モデル/u);
+});
+
+test("同じ操作からの複数イベントは辺を辿り、一覧の並びや位置で結び付けない", () => {
+  const d = orderedExample({ branch: true });
+  const g = d.models.current;
+  const paths = () => {
+    const [stage] = orderedDiagrams(validateDocument(d).models.current).stages;
+    const [{ command, branches }] = stage.operations;
+    return branches.flatMap(({ trigger, event, projections }) =>
+      projections.map(({ edge, read }) => [
+        command.id,
+        trigger.id,
+        event.id,
+        edge.id,
+        read.id,
+      ])
+    );
+  };
+  const expected = [
+    ["start", "acceptance", "done", "record", "read"],
+    ["start", "notify", "notified", "log", "history"],
+  ];
+  assert.deepEqual(paths(), expected);
+  g.nodes.reverse();
+  g.edges.reverse();
+  assert.deepEqual(paths(), expected);
+  g.nodes = g.nodes.filter((n) => n.id !== "history");
+  g.edges.find((e) => e.id === "log").target = "read";
+  expected[1][4] = "read";
+  assert.deepEqual(paths(), expected);
+});
+
+test("1イベントで複数の参照先を辿り、入力を並べ替えても対応が変わらない", () => {
+  const d = orderedExample({ multipleReads: true });
+  const g = d.models.current;
+  const paths = () => {
+    const [stage] = orderedDiagrams(validateDocument(d).models.current).stages;
+    const [{ branches }] = stage.operations;
+    assert.equal(branches.length, 1);
+    return branches[0].projections.map(({ edge, read }) => [
+      edge.id,
+      read.id,
+    ]);
+  };
+  const expected = [
+    ["record", "read"],
+    ["count", "totals"],
+  ];
+  assert.deepEqual(paths(), expected);
+  g.nodes.reverse();
+  g.edges.reverse();
+  assert.deepEqual(paths(), expected);
+});
+
+test("複数のイベントから同じ参照先を更新した場合だけ共有する", () => {
+  const d = orderedExample({ branch: true, multipleReads: true });
+  d.models.current.edges.push(edge("update", "notified", "read", "更新"));
+  const [stage] = orderedDiagrams(validateDocument(d).models.current).stages;
+  assert.equal(stage.readCounts.get("read"), 2);
+  assert.equal(stage.readCounts.get("totals"), 1);
+  assert.equal(stage.readCounts.get("history"), 1);
+});
+
+test("一方の枝だけでも関係の欠落・逆向き・重複を拒否する", () => {
+  const check = (patch, reason) => {
+    const d = orderedExample({ branch: true });
+    validateDocument(d);
+    patch(d.models.current);
+    assert.throws(() => validateDocument(d), reason);
+  };
+  check((g) => {
+    g.edges = g.edges.filter((e) => e.id !== "notify");
+  }, /段階 1.*notified.*操作から/u);
+  check((g) => {
+    const e = g.edges.find((item) => item.id === "log");
+    [e.source, e.target] = [e.target, e.source];
+  }, /段階 1.*notified.*参照モデルへ/u);
+  check((g) => {
+    g.edges.push(edge("extra", "start", "notified", "通知"));
+  }, /段階 1.*start.*notified.*重複/u);
+  check((g) => {
+    g.edges.push(edge("extra", "notified", "history", "重複"));
+  }, /段階 1.*notified.*history.*重複/u);
+  check((g) => {
+    g.edges.find((e) => e.id === "log").target = "read";
+  }, /段階 1.*history.*参照モデル/u);
+});
+
+test("同じ段階の操作ごとに接続されたイベントだけを ID 順に示す", () => {
+  const d = orderedExample({
+    multipleCommands: true,
+    branch: true,
+    multipleReads: true,
+  });
+  const g = d.models.current;
+  const paths = () => {
+    const stages = orderedDiagrams(validateDocument(d).models.current).stages;
+    assert.equal(stages.length, 1);
+    return stages[0].operations.flatMap(({ command, branches }) =>
+      branches.map(({ trigger, event, projections }) => [
+        command.id,
+        trigger.id,
+        event.id,
+        projections.map(({ read }) => read.id),
+      ])
+    );
+  };
+  const expected = [
+    ["start", "acceptance", "done", ["read", "totals"]],
+    ["start", "notify", "notified", ["history"]],
+    ["withdraw", "cancel", "withdrawn", ["withdrawals"]],
+  ];
+  assert.deepEqual(paths(), expected);
+  g.nodes.reverse();
+  g.edges.reverse();
+  assert.deepEqual(paths(), expected);
+});
+
+for (const [source, target] of [
+  ["start", "withdrawn"],
+  ["done", "withdrawals"],
+]) {
+  test(`段階をまたぐ ${source} → ${target} は段階内の関係が揃っていても拒否する`, () => {
+    const d = orderedExample({ multipleCommands: true });
+    const g = d.models.current;
+    for (const node of g.nodes) {
+      if (["withdraw", "withdrawn", "withdrawals"].includes(node.id))
+        node.data.eventStage = 2;
+    }
+    g.edges.push(edge("next", "read", "withdraw", "一覧から取下げ"));
+    assert.equal(orderedDiagrams(validateDocument(d).models.current).stages.length, 2);
+    g.edges.push(edge("cross", source, target, "別段階への関係"));
+    assert.throws(() => validateDocument(d), /cross.*同じ段階/u);
+  });
+}
+
+test("操作がイベントを共有してもイベントと参照先の集計は重複しない", () => {
+  const d = orderedExample({ multipleCommands: true });
+  const g = d.models.current;
+  g.edges.push(edge("another", "start", "withdrawn", "取下げ"));
+  const [stage] = orderedDiagrams(validateDocument(d).models.current).stages;
+  assert.equal(stage.eventCount, 2);
+  assert.equal(stage.readCounts.get("withdrawals"), 1);
+  assert.deepEqual(
+    stage.operations.flatMap(({ branches }) =>
+      branches.map(({ trigger, shared }) => [trigger.id, shared])
+    ),
+    [
+      ["acceptance", false],
+      ["another", true],
+      ["cancel", true],
+    ]
+  );
+  g.edges = g.edges.filter((e) => e.id !== "cancel");
+  assert.throws(() => validateDocument(d), /段階 1.*操作 withdraw.*イベント/u);
 });
