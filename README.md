@@ -81,9 +81,9 @@ agy plugin list --json
 | Codex           | `$treflebonbon-skills:<skill-name>` |
 | Antigravity CLI | `/treflebonbon-skills:<skill-name>` |
 
-Antigravity CLI では `/skills` 一覧に表示される名前空間付きの正式名を使います。1.5.5 の headless 経路では、短い `/pr-screenshots` と `/ui-grill-with-docs` は明示起動専用 skill を展開できませんでした。短い名前をモデルが解釈できることと、CLI が skill を明示展開することを区別します。
+Antigravity CLI では `/skills` 一覧に表示される名前空間付きの正式名を使います。1.5.5 の headless 経路では、短い `/ui-grill-with-docs` は明示起動専用 skill を展開できませんでした。短い名前をモデルが解釈できることと、CLI が skill を明示展開することを区別します。
 
-Claude Code の plugin manifest と Codex の plugin package は公式仕様に従います。Agent Skills の core frontmatter を使い、`ui-grill-with-docs`、`product-guide`（全形式）、`pr-screenshots` の明示起動条件は維持しています。Claude Code では `disable-model-invocation: true`、Codex では各 `agents/openai.yaml` の `policy.allow_implicit_invocation: false` を使います。これらの runtime 固有 metadata を core upload validator の成功と混同しません。Antigravity CLI の strict validator による manifest 検証と、manual-only の実効制御は別の確認項目です。
+Claude Code の plugin manifest と Codex の plugin package は公式仕様に従います。Agent Skills の core frontmatter を使い、`ui-grill-with-docs`、`product-guide`（全形式）の明示起動条件は維持しています。`pr-screenshots` はモデルからも呼べますが、投稿は依頼か親の作業範囲に添付が含まれる場合に限ります。それらは Claude Code では `disable-model-invocation: true`、Codex では各 `agents/openai.yaml` の `policy.allow_implicit_invocation: false` を使います。これらの runtime 固有 metadata を core upload validator の成功と混同しません。Antigravity CLI の strict validator による manifest 検証と、manual-only の実効制御は別の確認項目です。
 
 Antigravity App/IDE は[公式 plugin 手順](https://antigravity.google/docs/plugins)に従って配置してください。App/IDE の実機動作は未確認です。
 

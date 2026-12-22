@@ -165,13 +165,13 @@ test("test_comment_entrypoint_and_body_attachment_migration", () => {
     expect(read("packages/wsl2-browser/" + manifest)).not.toContain("browser-attachments");
   }
 });
-test("test_both_supported_skill_hosts_require_explicit_invocation", () => {
+test("test_both_supported_skill_hosts_allow_model_invocation", () => {
   const frontmatter = skill("pr-screenshots").match(/^---\n([\s\S]*?)\n---\n/);
   expect(frontmatter).not.toBeNull();
   expect(frontmatter![1]).toMatch(/^name: pr-screenshots$/m);
-  expect(frontmatter![1]).toMatch(/^disable-model-invocation: true$/m);
+  expect(frontmatter![1]).not.toMatch(/^disable-model-invocation:/m);
   expect(read("skills/pr-screenshots/agents/openai.yaml")).toMatch(
-    /^policy:\n\s+allow_implicit_invocation: false\s*$/ms,
+    /^policy:\n\s+allow_implicit_invocation: true\s*$/ms,
   );
 });
 test("test_dependency_guide_explains_optional_capture_and_wsl2_requirements", () => {

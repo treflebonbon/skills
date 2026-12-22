@@ -182,7 +182,7 @@ test("test_quality_commands_and_docs_install_the_development_formatter", () => {
 });
 
 test("test_manual_only_skills_keep_each_runtime_policy", () => {
-  for (const name of ["pr-screenshots", "product-guide", "ui-grill-with-docs"]) {
+  for (const name of ["product-guide", "ui-grill-with-docs"]) {
     expect(frontmatter(name), name + " explicit invocation").toMatch(
       /^disable-model-invocation: true$/m,
     );

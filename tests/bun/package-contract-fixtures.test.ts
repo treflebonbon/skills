@@ -63,7 +63,7 @@ test("package 契約は旧 corpus の12拒否と正常な配布物を区別し�
       license: "package license",
       "markdown-link": "markdown link",
       "skill-name": "marp name",
-      "explicit-invocation": "pr-screenshots explicit invocation",
+      "explicit-invocation": "product-guide explicit invocation",
       "quality-node": "quality entry",
     };
     const readmePath = resolve(payload, "README.md"),
