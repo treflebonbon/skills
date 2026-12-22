@@ -4,7 +4,7 @@
 
 ## コメントへの添付
 
-既存 PR に画像と短い説明を一つのコメントとして投稿する場合は、[`pr-screenshots`](../skills/pr-screenshots/SKILL.md) を明示的に呼び出します。同じ依頼の照会では、同じ画像・原稿・request ID と receipt の保存先を使います。以前に `BROWSER_OWNERSHIP_DIR` を設定した場合は同じ値を引き継ぎます。
+既存 PR に画像と短い説明を一つのコメントとして投稿する場合は、[`pr-screenshots`](../skills/pr-screenshots/SKILL.md) を使います。ユーザーの依頼か親の作業範囲に添付が含まれる場合に限り、モデルも呼び出せます。同じ依頼の照会では、同じ画像・原稿・request ID と receipt の保存先を使います。以前に `BROWSER_OWNERSHIP_DIR` を設定した場合は同じ値を引き継ぎます。
 
 ## 本文への添付
 
