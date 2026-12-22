@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/treflebonbon/skills/compare/v0.5.0...v0.5.1) (2026-12-22)
+
+
+### Features
+
+* **pr-screenshots:** allow model invocation for requested attachments ([#261](https://github.com/treflebonbon/skills/issues/261)) ([cfc0d36](https://github.com/treflebonbon/skills/commit/cfc0d363a96b64a9d3435d2bd39af91a0d631717))
+
 ## [0.5.0](https://github.com/treflebonbon/skills/compare/v0.4.6...v0.5.0) (2026-12-21)
 
 
