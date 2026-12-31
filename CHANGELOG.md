@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/treflebonbon/skills/compare/v0.5.1...v0.5.2) (2026-12-31)
+
+
+### Performance Improvements
+
+* **skills:** load fewer instructions for the same results ([#263](https://github.com/treflebonbon/skills/issues/263)) ([9ec3f50](https://github.com/treflebonbon/skills/commit/9ec3f508fdd2dadb80297cc339e7974e4812f96b))
+
 ## [0.5.1](https://github.com/treflebonbon/skills/compare/v0.5.0...v0.5.1) (2026-12-22)
 
 
