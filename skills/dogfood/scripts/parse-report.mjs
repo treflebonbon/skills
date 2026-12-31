@@ -163,6 +163,8 @@ const runnerHead = (index, number) => {
     lines[index + 2]?.startsWith("Category: ") &&
     lines[index + 3]?.startsWith("URL: ") &&
     lines[index + 4]?.startsWith("Summary: ") &&
+    // The runner's summary is one line, so anything else in between is not its block.
+    lines[index + 5]?.startsWith("Actual: ") &&
     match
   );
 };
@@ -170,12 +172,8 @@ const runnerBlock = (index) => {
   const match = runnerHead(index);
   if (!match) return;
   const next = Number(match[2]) + 1;
-  let actual = -1;
-  for (let at = index + 5; at < lines.length && !runnerHead(at, next); at += 1) {
-    if (actual === -1) {
-      if (lines[at].startsWith("Actual: ")) actual = at;
-      continue;
-    }
+  const actual = index + 5;
+  for (let at = actual + 1; at < lines.length && !runnerHead(at, next); at += 1) {
     if (!lines[at].startsWith("Evidence: ")) continue;
     let after = at + 1;
     while (after < lines.length && !lines[after].trim()) after += 1;
@@ -195,12 +193,15 @@ const runnerBlock = (index) => {
           severity: lines[index + 1].slice(10),
           category: lines[index + 2].slice(10),
           url: lines[index + 3].slice(5),
-          summary: join(index + 4, actual, "Summary: "),
+          summary: lines[index + 4].slice(9),
           actual: join(actual, at, "Actual: "),
           evidence: lines[at].slice(10),
         },
         prose: [],
-        warnings: [],
+        // Kept whole in Actual; said so, because it may also be a field or another finding.
+        warnings: lines.slice(actual + 1, at).some((line) => FIELD.test(line) || FINDING.test(line))
+          ? ["actual に項目名や指摘の見出しに読める行があります。raw を確認してください"]
+          : [],
         raw: lines.slice(index, at + 1).join("\n"),
       },
     };

@@ -233,3 +233,54 @@ test("free text without the heading shape is only warned about", () => {
     [],
   );
 });
+
+test("a hand-written finding in the documented shape is not read as a runner block", () => {
+  const { findings } = parsed(
+    output(`${header}## Findings
+
+### ISSUE-001: a
+Severity: High
+Category: visual
+URL: http://localhost/x
+Summary: s
+Expected: e
+Actual: a
+Steps to reproduce:
+1. one
+Evidence: screenshots/a.png
+Path: explore
+
+### Finding 002: b
+Severity: Low
+Evidence: screenshots/a.png
+`),
+  );
+  expect(findings.map((f: any) => f.id)).toEqual(["ISSUE-001", "Finding 002"]);
+  const [first] = findings;
+  expect([first.summary, first.expected, first.actual, first.repro_steps, first.path]).toEqual([
+    "s",
+    "e",
+    "a",
+    ["one"],
+    "explore",
+  ]);
+});
+
+test("field-like lines inside a runner-shaped Actual are kept and warned about", () => {
+  const [finding] = parsed(
+    output(`${header}## Findings
+
+### ISSUE-001: a
+Severity: High
+Category: visual
+URL: http://localhost/x
+Summary: s
+Actual: a
+Steps to reproduce:
+1. one
+Evidence: screenshots/a.png
+`),
+  ).findings;
+  expect(finding.actual).toBe("a\nSteps to reproduce:\n1. one");
+  expect(finding.warnings.join()).toContain("actual");
+});
