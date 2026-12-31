@@ -8,45 +8,78 @@ metadata:
 
 # Report Parsing
 
-`node <skill-dir>/scripts/parse-report.mjs <directory containing report.md>` reads a report into JSON without changing it: run and evidence status, warnings, failures, finding candidates, validated evidence paths, `parseWarnings` and `evidenceWarnings`. That directory is the evidence root (`dogfood-output/<session>/`, an `attempts/<id>/` directory, or an external resumed output). Stop if `report.md` is missing or empty (exit 1), and on any other nonzero exit.
+Parse the `dogfood` report into findings for the summary, or candidates for approval when `--issues` is supplied. Prefer structured Markdown parsing if available; otherwise use the block contract below.
 
-The parser does not guess. An ambiguous value is `null` with a warning: read the candidate's `raw` block, keep the original prose in `description`, and never invent the missing detail. A runner annotation's full comment, coordinates and viewport are in `actual`.
+## Required Inputs
 
-## Status
+- `REPORT_PATH="$OUTPUT_DIR/report.md"` unless `--resume` points elsewhere.
+- `EVIDENCE_ROOT` is the absolute directory containing `report.md`, including for an external resumed output.
 
-- `completed`: new runs may enter candidate review. `Evidence status` `partial` or `unavailable` is warning-only completion: show every warning before reviewing candidates, even with no supplementary files.
-- `failed`, `running`, `retryable`: stop automatic review. Explicit `--resume` may review recorded candidates, keeping the status; it never finishes or reruns that attempt.
-- `unknown` (legacy, external or contradictory header): explicit `--resume` may review its candidates; do not infer success or rewrite the source report.
+Stop if `report.md` is missing or empty.
 
-Only a newly executed, completed cycle with complete evidence and no warnings counts toward the consecutive-zero condition in `SKILL.md`; reviewing saved reports never adds a cycle. WSL2 video is unsupported, not missing evidence.
+## Run and Evidence Status
 
-## Candidates
+Read status only from the report header before the first section heading. New reports include `Run status`, `Evidence status`, and `Attempt directory`; warnings and failures explain missing evidence or unfinished work. Finding count alone never proves a run completed or a target loaded.
 
-Show every `evidenceWarnings`, `parseWarnings` and candidate `warnings` entry and keep the finding. Evidence stays as paths relative to that root. `evidence_root` and `source_report` are absolute paths on this machine: put them in an Issue only as the next sentence says. For a normal dogfood worktree, render the familiar `dogfood-output/<session>/...` path; for an external resumed output, give its absolute evidence root in the Issue source section.
+- `Run status: completed`: new runs may enter candidate review. `Evidence status: partial` or `unavailable` means warning-only completion; show every warning before reviewing candidates, including when no supplementary files exist.
+- `Run status: failed`, `running`, or `retryable`: stop automatic review. Explicit `--resume` may review recorded candidates while preserving the failed/unfinished status. It does not finish or rerun that attempt.
+- Missing, unrecognized, or inconsistent status in legacy/external reports: treat the run as unknown. Explicit `--resume` may review its candidates; do not infer success or rewrite the source report.
 
-Candidates come only from the heading shape below; show body text outside it as a warning, not as a candidate. If `findings` is empty, report both statuses and stop before opening issues. For failed, unfinished, or unknown runs, say that no findings were recorded, not that the target passed or loaded. A completed run with evidence warnings is not a clean zero-finding cycle.
+Only a newly executed, completed cycle with complete evidence and no warnings can count toward the consecutive-zero-finding condition in `SKILL.md`. Warning, failed, unfinished, retryable, and unknown outcomes break the streak. Reviewing saved reports never adds a cycle. WSL2 video is unsupported, not missing evidence.
 
 ## Finding Block Contract
 
-Write appended findings in this shape (`### Finding 001:` and `### Bug 001:` are also read):
+Treat headings matching this shape as finding starts:
 
 ```text
 ### ISSUE-001: Submit button is hidden on mobile
-Severity: High
-Category: visual
-URL: http://localhost:3000/signup
-Summary: ...
-Expected: ...
-Actual: ...
-Steps to reproduce:
-1. ...
-Evidence: screenshots/signup-mobile.png
-Path: explore
 ```
 
-- `Severity`: `Critical`, `High`, `Medium`, or `Low` (resumed P0/P1/P2/P3 are read as those four).
-- `Category`: `visual`, `functional`, `ux`, `content`, `perf`, `console`, `network`, or `a11y`.
-- `Evidence`: comma-separated paths relative to that root. Root reports refer to `attempts/<id>/...`; a report inside an attempt refers to its own directory.
-- `Path`: `runner` (default) or `explore`. Missing required exploration evidence (see `exploration.md`) makes `Evidence status: partial` with a warning.
+Accepted aliases are `### Finding 001:` and `### Bug 001:`. The parser should collect text until the next same-or-higher-level heading.
 
-Annotation-generated blocks use the same contract: each rectangle defaults to `Medium` / `visual`, uses its frame URL, keeps the full comment, coordinates and viewport in `Actual`, and cites the annotated PNG, ARIA snapshot and `annotations/response.json`. Overall feedback without a rectangle is one candidate; an empty submission creates none.
+Within each block, extract these fields when present:
+
+- `Severity`: `Critical`, `High`, `Medium`, or `Low`. Normalize resumed priority aliases P0/P1/P2/P3 to Critical/High/Medium/Low respectively. GitHub label mapping is needed only with `--issues`.
+- `Category`: `visual`, `functional`, `ux`, `content`, `perf`, `console`, `network`, or `a11y`
+- `URL`
+- `Summary`
+- `Expected`
+- `Actual`
+- `Steps to reproduce`
+- `Evidence`
+- `Path`: `runner` (default when absent) or `explore`
+
+If a field is absent, keep the original prose in `description` rather than inventing details.
+
+Exploration-path findings use the same fields and evidence rules with `Path: explore`. Missing required exploration evidence (see `exploration.md`) makes `Evidence status: partial` with a warning.
+
+Annotation-generated blocks use the same contract. Each rectangle defaults to `Medium` / `visual`, uses its frame URL, and retains the full comment, coordinates, and viewport in `Actual`. Its evidence includes the annotated PNG, ARIA snapshot, and `annotations/response.json`. Overall feedback without a rectangle is one candidate. An empty annotation submission creates no candidate.
+
+## Candidate Schema
+
+```json
+{
+  "id": "ISSUE-001",
+  "title": "Submit button is hidden on mobile",
+  "severity": "High",
+  "category": "visual",
+  "url": "http://localhost:3000/signup",
+  "summary": "The primary submit button is clipped below the fold.",
+  "expected": "The button is visible without horizontal scrolling.",
+  "actual": "The button is clipped at 390px width.",
+  "repro_steps": ["Open /signup at 390px width", "Scroll to the form footer"],
+  "evidence": ["screenshots/signup-mobile.png", "videos/signup-mobile.webm"],
+  "evidence_root": "/absolute/local/path/dogfood-output/20260529T010203Z",
+  "source_report": "dogfood-output/20260529T010203Z/report.md"
+}
+```
+
+## Evidence Paths
+
+Normalize relative evidence paths against `EVIDENCE_ROOT` and keep paths relative to that root. Drop entries that escape the root after resolving symlinks, are missing, or are not nonempty regular files. Display dropped entries as evidence warnings without discarding the finding; never rewrite an external resumed report. For a normal dogfood worktree, render the familiar `dogfood-output/<session>/...` path. For an external resumed output, retain its absolute local evidence root in the Issue source section and render evidence paths relative to that root.
+
+Root reports refer to `attempts/<id>/...`; historical reports inside an attempt refer to files relative to that attempt. Resolve each report independently against its own `EVIDENCE_ROOT`. The `Collected evidence` section lists available artifacts even when there are no finding blocks.
+
+## Empty Reports
+
+If the report contains no findings, report both the run status and evidence status, then stop before opening issues. For failed, unfinished, or unknown runs, say that no findings were recorded, not that the target passed or loaded. A completed run with evidence warnings is not a clean zero-finding cycle.

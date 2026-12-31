@@ -12,6 +12,12 @@ Pass `--extension <path>` when the run must load an unpacked MV3 extension direc
 
 The runner always verifies a `chrome-extension://` service worker and derives the extension ID from its URL. On WSL2 it connects to Windows Managed Dogfood Chrome over loopback CDP, started with `--disable-extensions-except` and `--load-extension`; no browser binary or X server is installed in WSL. `connectOverCDP` cannot reliably record video, so WSL2 CDP runs therefore omit video capture and set a 1440x1000 viewport; a `.webm` is required only for locally launched contexts. Outside WSL2 the fixed Playwright version (`references/package.json`) needs exactly one matching Chromium in `PLAYWRIGHT_BROWSERS_PATH`; none or several fails before launch. `node "$SKILL_DIR/scripts/dogfood-runtime.mjs" prepare` installs both outside the plugin.
 
+## Headless vs headed
+
+headless を先に実行します。runner が exit 2（headless で service worker が登録されず、実行・cleanup・report 公開の失敗がない場合）を返したときだけ、同じ output 起点の profile identity で `--headed` を一度だけ再試行します。headed でも SW が登録されない場合は Critical finding として記録し、終了します。
+
+WSL2 の retry は headed Windows Chrome を使い、`xvfb-run` を使いません。WSL2 以外では通常の display provider で command を wrap できます。
+
 ## Evidence contract
 
 Each attempt is under `<output>/attempts/<id>/`, and the output root's `report.md` shows the latest one; the root keeps the `.chromium-profile/` identity. Use `dogfood-output/<session>/` as the output root.
@@ -25,7 +31,9 @@ Each attempt is under `<output>/attempts/<id>/`, and the output root's `report.m
 | `console.json` | Captured console/page errors |
 | `network.json` | Captured failed requests and 5xx responses |
 
-A missing service worker is a `Critical` `functional` finding, a navigation failure a `High` `functional` finding, console/page errors a `console` finding, failed requests and 5xx a `network` finding. A completed inspection with missing evidence exits 0 with warnings; execution, cleanup or report failures exit 1. A clean MV3 report carries an `Extension ID:` line and `No findings recorded.`
+The runner emits findings in the `report-parsing.md` block contract so Step 5 parses them directly: console/page errors become a `Category: console` finding, failed requests and 5xx responses become a `Category: network` finding, a missing MV3 service worker becomes a `Critical` `functional` finding, and navigation failures become `High` `functional` findings. Video files are finalized only after `context.close()`; the runner enumerates them after closing and lists them under each finding's `Evidence`.
+
+Healthy-run verification requires report, screenshot, trace, console/network data; a `.webm` is required only for locally launched contexts. Collection failures are explicitly reported: completed inspection with missing evidence returns 0 with warnings, while execution/cleanup/report failures return 1. The report retains observed findings, and Evidence includes only successfully saved files.
 
 ## Self-test (no external extension required)
 
