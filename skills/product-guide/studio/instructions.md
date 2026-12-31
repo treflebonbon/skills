@@ -38,7 +38,7 @@ Fold what these layers establish into the five deliverables: add glossary terms 
 
 ## Map rules to verification
 
-Record the business rules, invariants and state transitions the flow must keep as `rules`, each tied to the nodes or edges it governs. For each current rule, read its relevant tests and record them as `existingTests`. This skill runs no tests, so every test it reads is `READ`. A port, adapter or slice boundary is labelled `code` only after inspecting that structure in source. Field rules, statuses and required properties are in [the model contract](references/model.md#verification-schemaversion-4-and-5).
+Record the business rules, invariants and state transitions the flow must keep as `rules`, each tied to the nodes or edges it governs. For each current rule, read its relevant tests and record them as `existingTests`. A test you read is `READ`, which is every existing test this skill records, since it runs none; `NOT_RUN` is reserved for a run that was planned or requested but did not happen. A port, adapter or slice boundary is labelled `code` only after inspecting that structure in source. Field rules, statuses and required properties are in [the model contract](references/model.md#verification-schemaversion-4-and-5).
 
 Then propose `verificationCandidates` to add, keep, merge, delete, hold or decline; nothing here changes, deletes or disables a test (the `tdd` skill and the target project do). For add, say why existing tests fall short; for keep, merge or delete, say the test's own role or why it has none. Check the contract, past defects, boundaries and runtime differences before proposing a merge or delete; overlapping coverage, similar surviving mutants or exclusion from test-impact selection alone are holds. A rule an existing test already keeps gets a keep candidate, not a second test with the same role. Hold whatever evidence cannot settle.
 
@@ -78,7 +78,7 @@ The **JSONを保存** backup preserves the current document, including a comment
 
 ## Finish the modeling session
 
-Confirm the agreed model and remaining unknowns. Integrate nothing until the human agrees. Use `domain-modeling` to integrate only agreed vocabulary into the target repository's existing `GLOSSARY.md` (or context-specific glossary); follow its ADR criteria. Present scenarios as drafts with current/proposed and confirmed/draft status, and separate code-reading evidence from test execution results.
+Confirm the agreed model and remaining unknowns. Integrate nothing until the human agrees. Use `domain-modeling` to integrate only agreed vocabulary into the target repository's existing `GLOSSARY.md` (or context-specific glossary); follow its ADR criteria. Create the five artifacts in a session-owned directory with the generator. Present scenarios as drafts with current/proposed and confirmed/draft status, and separate code-reading evidence from test execution results.
 
 You, the agent running this skill, write the final report in your own reply. Report the source revision, resulting files, unresolved questions, and checks actually performed, in the shape and Japanese style of [writing style and final report](references/writing-style.md); apply its five rules and four evidence terms to every sentence a human reads. Implementation candidates remain a separate implementation task. Retain the agreed records; clean up only session-owned temporary files with the user's authorization. No automatic code changes, issue creation, or deployment follow from a modeling review.
 

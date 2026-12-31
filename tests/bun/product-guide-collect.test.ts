@@ -202,5 +202,7 @@ test("--baseline は ID を BG にし、version を baseline にする", () => {
     plain.map((e: any, i: number) => ({ ...e, id: `BG${i + 1}`, version: "baseline" })),
   );
   expect(plain.some((e: any) => "version" in e)).toBe(false);
-  expect(collectAt(dir, a, "--baseline", "--baseline").r.code).toBe(2);
+  const twice = collectAt(dir, a, "--baseline", "--baseline").r;
+  expect(twice.code).toBe(2);
+  expect(twice.err).toContain("未対応または不正な引数: --baseline");
 });
