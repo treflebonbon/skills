@@ -20,7 +20,7 @@ Only a newly executed, completed cycle with complete evidence and no warnings co
 
 ## Candidates
 
-Show every `evidenceWarnings` entry and keep the finding. Keep the `description` prose as it is; never invent a missing field. Evidence stays as paths relative to that root. For a normal dogfood worktree, render the familiar `dogfood-output/<session>/...` path; for an external resumed output, give its absolute evidence root in the Issue source section.
+Show every `evidenceWarnings` entry and keep the finding. `source_report` is the `dogfood-output/<session>/...` form for a dogfood worktree and absolute only outside one. Keep the `description` prose as it is; never invent a missing field. Evidence stays as paths relative to that root. For a normal dogfood worktree, render the familiar `dogfood-output/<session>/...` path; for an external resumed output, give its absolute evidence root in the Issue source section.
 
 If `findings` is empty, report both statuses and stop before opening issues — unless the report body describes findings outside the block format below, in which case read them as candidates under the same rules. For failed, unfinished, or unknown runs, say that no findings were recorded, not that the target passed or loaded. A completed run with evidence warnings is not a clean zero-finding cycle.
 

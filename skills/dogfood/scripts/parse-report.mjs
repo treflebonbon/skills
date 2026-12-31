@@ -21,7 +21,7 @@ const FIELDS = {
   path: "path",
 };
 const SINGLE_LINE = new Set(["severity", "category", "url", "path"]);
-const FIELD = new RegExp(`^(?:- )?(${Object.keys(FIELDS).join("|")}):[ \\t]*(.*)$`, "i");
+const FIELD = new RegExp(`^(?:- )?(?:\\*\\*)?(${Object.keys(FIELDS).join("|")}):(?:\\*\\*)?[ \\t]*(.*)$`, "i");
 const FINDING = /^###\s+((?:ISSUE-|Finding\s+|Bug\s+)\d+):\s*(.*)$/;
 
 const stop = (code, message) => {
@@ -95,8 +95,12 @@ const collected = [];
 let finding;
 let field;
 let section = "";
+let fenced = false;
 for (const line of lines) {
-  const heading = line.match(/^(#{1,3})\s+(.*)$/u);
+  // Inside a code fence a "#" is not a heading and "Name:" is not a field.
+  const inside = fenced;
+  if (/^\s*```/u.test(line)) fenced = !fenced;
+  const heading = !inside && line.match(/^(#{1,3})\s+(.*)$/u);
   if (heading) {
     const match = line.match(FINDING);
     finding = match && { id: match[1], title: match[2].trim(), fields: {}, prose: [] };
@@ -109,7 +113,11 @@ for (const line of lines) {
     if (section === "Collected evidence") collected.push(...entries(line));
     continue;
   }
-  const match = line.match(FIELD);
+  const found = !inside && line.match(FIELD);
+  // The first occurrence wins: a later "URL: ..." inside Actual is quoted text.
+  const match = found && !(FIELDS[found[1].toLowerCase()] in finding.fields) && found;
+  // Evidence continues only as a list; prose after it belongs to the description.
+  if (!match && field === "evidence" && line.trim() && !/^\s*[-*]\s/u.test(line)) field = undefined;
   if (match) {
     field = FIELDS[match[1].toLowerCase()];
     finding.fields[field] = match[2];
@@ -121,6 +129,9 @@ for (const line of lines) {
 }
 
 const report = path.join(root, "report.md");
+// A dogfood worktree report is cited without the local home path.
+const marker = report.lastIndexOf(`${path.sep}dogfood-output${path.sep}`);
+const sourceReport = marker === -1 ? report : report.slice(marker + 1);
 console.log(
   JSON.stringify(
     {
@@ -153,7 +164,7 @@ console.log(
           path: value("path") ?? "runner",
           description: prose.join("\n").trim() || null,
           evidence_root: root,
-          source_report: report,
+          source_report: sourceReport,
         };
       }),
       collectedEvidence: collected.map(evidence).filter(Boolean),

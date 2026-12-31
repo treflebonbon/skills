@@ -97,9 +97,50 @@ test("legacy, contradictory and unrecognized statuses are unknown", () => {
 });
 
 test("stops on a missing or empty report and on bad arguments", () => {
+  expect(run().stderr).toContain("usage:");
   expect(run().status).toBe(2);
-  expect(run(tmpdir() + "/no-such-dogfood-output").status).toBe(1);
+  const missing = run(tmpdir() + "/no-such-dogfood-output");
+  expect([missing.status, missing.stderr.includes("report.md を読めません")]).toEqual([1, true]);
   const empty = run(output(""));
   expect(empty.status).toBe(1);
   expect(empty.stdout).toBe("");
+  expect(empty.stderr).toContain("report.md が空です");
+});
+
+test("prose, fenced code and later field-like lines do not corrupt a finding", () => {
+  const root = output(`Run status: completed
+Evidence status: complete
+
+## Findings
+
+### ISSUE-001: a
+**Severity:** High
+URL: http://localhost/real
+Steps to reproduce:
+
+\`\`\`sh
+# start server
+\`\`\`
+Actual: boom
+URL: http://from-log
+Evidence: screenshots/a.png
+
+Also happens on Safari, not Chrome.
+`);
+  const [finding] = parsed(root).findings;
+  expect(finding.severity).toBe("High");
+  expect(finding.url).toBe("http://localhost/real");
+  expect(finding.repro_steps).toEqual(["\`\`\`sh", "# start server", "\`\`\`"]);
+  expect(finding.actual).toBe("boom\nURL: http://from-log");
+  expect(finding.evidence).toEqual(["screenshots/a.png"]);
+  expect(finding.description).toBe("Also happens on Safari, not Chrome.");
+  expect(parsed(root).evidenceWarnings).toEqual([]);
+});
+
+test("source_report uses the dogfood-output form for a dogfood worktree", () => {
+  const directory = fs.mkdtempSync(join(tmpdir(), "dogfood-parse-"));
+  const root = join(directory, "dogfood-output/20261231T000000Z");
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(join(root, "report.md"), "## Findings\n\n### ISSUE-001: a\nSeverity: Low\n");
+  expect(parsed(root).findings[0].source_report).toBe("dogfood-output/20261231T000000Z/report.md");
 });
