@@ -15,11 +15,15 @@ const args = process.argv.slice(2);
 const repo = args.shift();
 const opts = new Map<string, string>();
 // 比較元の根拠は、対象版の根拠と ID が重ならないように BG にし、version を付ける。
-const flag = args.indexOf("--baseline");
-const baseline = flag !== -1;
-if (baseline) args.splice(flag, 1);
+let baseline = false;
 for (let i = 0; i < args.length; i += 2) {
   const k = args[i];
+  // 値を取らないので、オプション名の位置にあるときだけフラグとして読む。
+  if (k === "--baseline" && !baseline) {
+    baseline = true;
+    i -= 1;
+    continue;
+  }
   if (!["--commit", "--out", "--path"].includes(k) || args[i + 1] === undefined || opts.has(k))
     fail(2, `未対応または不正な引数: ${k}`, usage);
   opts.set(k, args[i + 1]);
