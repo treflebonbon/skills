@@ -41,4 +41,5 @@ description: 緊急時に repo-local worktree (.claude/worktrees / .worktrees / 
 - 削除されるのは、各 repo の repo-local roots、信頼できる外部ルート `~/.herdr/worktrees/<repo>` と `~/orca/workspaces/<repo>`（[用語](references/glossary.md#trusted-external-root)）、age を満たす [dangling worktree](references/glossary.md#dangling-worktree) だけ。`~/ghq/` は列挙の起点で削除しない。
 - 稼働中プロセスの cwd を検出すると、その repo 呼び出しや dangling 候補を丸ごと保護する。
 - `--max-removals`（既定 50）は実行全体の上限（単体 script は repo 単位）。`--max-report`（既定 50）は表示行数だけの上限で、判定は全候補を使い、真の総数は標準エラーの `total_candidates=N shown=M` に出る。
-- 同じ basename の repo が複数ある（`basename collision, external roots disabled`）、または同名の外部 root に別の生きた repo の worktree がある（`foreign worktree found`）場合、その basename の外部 root は対象から外れる。
+- 2つの異なる ghq リポジトリが同じ basename を共有する場合、事故防止のため両方とも herdr/orca 外部rootの付与を無効化し（repo-local roots のみで継続）、標準エラーに `basename collision, external roots disabled for '<name>'` と警告する。
+- ghq 配下では発見されない、別の生きたリポジトリが同じ basename の herdr/orca ディレクトリに worktree を持っている場合も同様に検出し（`git worktree list` との照合による所有権検証）、標準エラーに `foreign worktree found under a same-named external root, disabling it for '<name>' (...)` と警告して外部rootの付与を無効化する。
