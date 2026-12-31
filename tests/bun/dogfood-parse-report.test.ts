@@ -129,7 +129,9 @@ Also happens on Safari, not Chrome.
 `);
   const [finding] = parsed(root).findings;
   expect(finding.severity).toBe("High");
-  expect(finding.url).toBe("http://localhost/real");
+  // Two URL lines: neither is chosen; the raw block keeps both.
+  expect(finding.url).toBe(null);
+  expect(finding.warnings.join()).toContain("url");
   expect(finding.repro_steps).toEqual(["\`\`\`sh", "# start server", "\`\`\`"]);
   expect(finding.actual).toBe("boom\nURL: http://from-log");
   expect(finding.evidence).toEqual(["screenshots/a.png"]);
@@ -137,10 +139,97 @@ Also happens on Safari, not Chrome.
   expect(parsed(root).evidenceWarnings).toEqual([]);
 });
 
-test("source_report uses the dogfood-output form for a dogfood worktree", () => {
+const header =
+  "# Playwright Dogfood Report\n\nRun status: completed\nEvidence status: complete\n\n";
+
+test("body text never becomes the header status, and conflicting statuses are unknown", () => {
+  const body = parsed(
+    output("### Finding 001: 本文\nRun status: completed\nEvidence status: complete\n"),
+  );
+  expect([body.runStatus, body.evidenceStatus]).toEqual(["unknown", "unknown"]);
+  for (const report of [
+    "Run status: completed\nEvidence status: complete\nEvidence status: partial\n## Findings\n",
+    "Run status: completed\n## Findings\n",
+  ])
+    expect(parsed(output(report)).runStatus).toBe("unknown");
+});
+
+test("a published multi-line annotation stays whole in Actual", async () => {
+  const { DogfoodResult } = await import("../../skills/dogfood/references/dogfood-result.mjs");
   const directory = fs.mkdtempSync(join(tmpdir(), "dogfood-parse-"));
-  const root = join(directory, "dogfood-output/20261231T000000Z");
-  fs.mkdirSync(root, { recursive: true });
-  fs.writeFileSync(join(root, "report.md"), "## Findings\n\n### ISSUE-001: a\nSeverity: Low\n");
-  expect(parsed(root).findings[0].source_report).toBe("dogfood-output/20261231T000000Z/report.md");
+  const result = await DogfoodResult.start({
+    output: join(directory, "out"),
+    target: "about:blank",
+  });
+  result.inspectionCompleted = true;
+  fs.writeFileSync(join(result.attemptDir, "a.png"), "png");
+  await result.retainFile("a.png");
+  const comment = "項目欄\nExpected: 空欄\n\n```\n### ISSUE-002: 例\nEvidence: x.png\n\n補足";
+  const actual = `Comment: ${comment}\nCoordinates: x=1, y=2, width=3, height=4\nViewport: 10x20`;
+  for (const title of ["一つ目", "二つ目"])
+    result.findings.push({
+      title,
+      category: "visual",
+      severity: "Medium",
+      summary: "例",
+      actual,
+      evidence: ["a.png"],
+    });
+  await result.publish("completed");
+  for (const root of [result.outputRoot, result.attemptDir]) {
+    const out = parsed(root);
+    expect(
+      out.findings.map((f: any) => [f.title, f.actual, f.expected, f.evidence.length]),
+    ).toEqual([
+      ["一つ目", actual, null, 1],
+      ["二つ目", actual, null, 1],
+    ]);
+    expect(out.evidenceWarnings).toEqual([]);
+  }
+});
+
+test("fences of either marker hide examples, and an unclosed fence is reported", () => {
+  const out = parsed(
+    output(
+      `${header}## Findings\n\n~~~~md\n~~~\n### Finding 001: 例\nSeverity: P0\n~~~~\n\n### Finding 002: 本物\nSeverity: Low\n`,
+    ),
+  );
+  expect(out.findings.map((f: any) => f.id)).toEqual(["Finding 002"]);
+  const open = parsed(output(`${header}## Findings\n\n\`\`\`\n### Finding 001: 例\n`));
+  expect(open.findings).toEqual([]);
+  expect(open.parseWarnings.join()).toContain("閉じていないコードフェンス");
+});
+
+test("a paragraph after a blank line is not merged into a field", () => {
+  const [finding] = parsed(
+    output(`${header}## Findings\n\n### Finding 001: a\nSummary: 要約\n\n補足の段落です。\n`),
+  ).findings;
+  expect([finding.summary, finding.description]).toEqual(["要約", "補足の段落です。"]);
+  expect(finding.raw).toContain("補足の段落です。");
+});
+
+test("evidence resolves like the OS does and keeps names with commas and brackets", () => {
+  const root = output(
+    `${header}## Findings\n\n### Finding 001: a\nEvidence: [図](図(1).png), a,b.png, way/../other\n`,
+  );
+  const outside = join(root, "..", "elsewhere");
+  fs.mkdirSync(join(outside, "dir"), { recursive: true });
+  fs.writeFileSync(join(outside, "other"), "out");
+  fs.writeFileSync(join(root, "other"), "in");
+  fs.symlinkSync(join(outside, "dir"), join(root, "way"));
+  for (const name of ["図(1).png", "a,b.png"]) fs.writeFileSync(join(root, name), "x");
+  const out = parsed(root);
+  expect(out.findings[0].evidence).toEqual(["図(1).png", "a,b.png"]);
+  expect(out.evidenceWarnings).toEqual([
+    { entry: "way/../other", reason: "outside the evidence root" },
+  ]);
+});
+
+test("free text without the heading shape is only warned about", () => {
+  const out = parsed(output(`${header}## Findings\n\nThe submit button is hidden.\n`));
+  expect(out.findings).toEqual([]);
+  expect(out.parseWarnings.join()).toContain("見出し形式でない本文");
+  expect(parsed(output(`${header}## Findings\n\nNo findings recorded.\n`)).parseWarnings).toEqual(
+    [],
+  );
 });

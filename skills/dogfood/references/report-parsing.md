@@ -8,7 +8,9 @@ metadata:
 
 # Report Parsing
 
-`node <skill-dir>/scripts/parse-report.mjs <directory containing report.md>` reads a report into JSON without changing it: run and evidence status, warnings, failures, finding candidates, validated evidence paths and `evidenceWarnings`. That directory is the evidence root (`dogfood-output/<session>/`, an `attempts/<id>/` directory, or an external resumed output). Exit 1 means `report.md` is missing or empty: stop.
+`node <skill-dir>/scripts/parse-report.mjs <directory containing report.md>` reads a report into JSON without changing it: run and evidence status, warnings, failures, finding candidates, validated evidence paths, `parseWarnings` and `evidenceWarnings`. That directory is the evidence root (`dogfood-output/<session>/`, an `attempts/<id>/` directory, or an external resumed output). Stop if `report.md` is missing or empty (exit 1), and on any other nonzero exit.
+
+The parser does not guess. An ambiguous value is `null` with a warning: read the candidate's `raw` block, keep the original prose in `description`, and never invent the missing detail. A runner annotation's full comment, coordinates and viewport are in `actual`.
 
 ## Status
 
@@ -20,9 +22,9 @@ Only a newly executed, completed cycle with complete evidence and no warnings co
 
 ## Candidates
 
-Show every `evidenceWarnings` entry and keep the finding. `source_report` is the `dogfood-output/<session>/...` form for a dogfood worktree and absolute only outside one. Keep the `description` prose as it is; never invent a missing field. Evidence stays as paths relative to that root. For a normal dogfood worktree, render the familiar `dogfood-output/<session>/...` path; for an external resumed output, give its absolute evidence root in the Issue source section.
+Show every `evidenceWarnings`, `parseWarnings` and candidate `warnings` entry and keep the finding. Evidence stays as paths relative to that root. `evidence_root` and `source_report` are absolute paths on this machine: put them in an Issue only as the next sentence says. For a normal dogfood worktree, render the familiar `dogfood-output/<session>/...` path; for an external resumed output, give its absolute evidence root in the Issue source section.
 
-If `findings` is empty, report both statuses and stop before opening issues — unless the report body describes findings outside the block format below, in which case read them as candidates under the same rules. For failed, unfinished, or unknown runs, say that no findings were recorded, not that the target passed or loaded. A completed run with evidence warnings is not a clean zero-finding cycle.
+Candidates come only from the heading shape below; show body text outside it as a warning, not as a candidate. If `findings` is empty, report both statuses and stop before opening issues. For failed, unfinished, or unknown runs, say that no findings were recorded, not that the target passed or loaded. A completed run with evidence warnings is not a clean zero-finding cycle.
 
 ## Finding Block Contract
 

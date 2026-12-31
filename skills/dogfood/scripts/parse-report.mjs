@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Reads a dogfood report.md into finding candidates (JSON). Read-only.
+// It never guesses: an ambiguous value is null, with a warning and the raw block.
 // Usage: parse-report.mjs <directory containing report.md>
 // Exit codes: 0 parsed, 1 report missing or empty, 2 bad arguments.
 import { readFileSync, realpathSync, statSync } from "node:fs";
@@ -21,8 +22,12 @@ const FIELDS = {
   path: "path",
 };
 const SINGLE_LINE = new Set(["severity", "category", "url", "path"]);
-const FIELD = new RegExp(`^(?:- )?(?:\\*\\*)?(${Object.keys(FIELDS).join("|")}):(?:\\*\\*)?[ \\t]*(.*)$`, "i");
-const FINDING = /^###\s+((?:ISSUE-|Finding\s+|Bug\s+)\d+):\s*(.*)$/;
+const FIELD = new RegExp(
+  `^(?:- )?(?:\\*\\*)?(${Object.keys(FIELDS).join("|")}):(?:\\*\\*)?[ \\t]*(.*)$`,
+  "i",
+);
+const FINDING = /^###\s+((?:ISSUE-|Finding\s+|Bug\s+)(\d+)):\s*(.*)$/;
+const HEADING = /^(#{1,6})\s+(.*)$/u;
 
 const stop = (code, message) => {
   process.stderr.write(`parse-report: ${message}\n`);
@@ -40,9 +45,13 @@ try {
 }
 if (!text.trim()) stop(1, "report.md が空です");
 const lines = text.split(/\r?\n/u);
+const report = path.join(root, "report.md");
 
-const firstSection = lines.findIndex((line) => line.startsWith("## "));
-const header = firstSection === -1 ? lines : lines.slice(0, firstSection);
+// Header: after the title, up to the first heading of any level.
+let start = lines.findIndex((line) => line.trim());
+if (/^#\s/u.test(lines[start])) start += 1;
+const end = lines.findIndex((line, index) => index >= start && HEADING.test(line));
+const header = lines.slice(start, end === -1 ? lines.length : end);
 const values = (name) =>
   header.filter((line) => line.startsWith(`${name}: `)).map((line) => line.slice(name.length + 2).trim());
 const messages = (pattern) => {
@@ -61,89 +70,238 @@ const status = (name, allowed) => {
   const found = [...new Set(values(name))];
   return found.length === 1 && allowed.includes(found[0]) ? found[0] : "unknown";
 };
-
 const warnings = messages(/^Warnings?: (.*)$/u);
 const failures = messages(/^Failure: (.*)$/u);
+const evidenceStatus = status("Evidence status", EVIDENCE_STATUSES);
 let runStatus = status("Run status", RUN_STATUSES);
-if (runStatus === "completed" && failures.length) runStatus = "unknown";
+// Missing or inconsistent status makes the run unknown.
+if (evidenceStatus === "unknown" || (runStatus === "completed" && failures.length))
+  runStatus = "unknown";
 
 const evidenceWarnings = [];
+const isFile = (entry) => {
+  try {
+    return statSync(path.isAbsolute(entry) ? entry : `${root}/${entry}`).isFile();
+  } catch {
+    return false;
+  }
+};
+// realpathSync.native resolves "link/.." as the OS does; path.resolve would fold it first.
 const evidence = (entry) => {
-  const target = path.resolve(root, entry);
+  const raw = path.isAbsolute(entry) ? entry : `${root}/${entry}`;
+  let real;
   let reason;
   try {
-    const within = path.relative(root, realpathSync(target));
-    const stat = statSync(target);
+    real = realpathSync.native(raw);
+    const within = path.relative(root, real);
+    const stat = statSync(real);
     if (within === ".." || within.startsWith(`..${path.sep}`) || path.isAbsolute(within))
       reason = "outside the evidence root";
     else if (!stat.isFile() || !stat.size) reason = "not a nonempty regular file";
   } catch {
     reason = "missing";
   }
-  if (!reason) return path.relative(root, target);
-  evidenceWarnings.push({ entry, reason });
+  if (reason) {
+    evidenceWarnings.push({ entry, reason });
+    return;
+  }
+  const lexical = path.resolve(root, entry);
+  try {
+    if (realpathSync.native(lexical) === real) return path.relative(root, lexical);
+  } catch {
+    /* the folded path does not exist */
+  }
+  evidenceWarnings.push({ entry, reason: "shown as the resolved file" });
+  return path.relative(root, real);
+};
+const target = (item) =>
+  item.match(/^!?\[[^\]]*\]\((.*)\)$/u)?.[1] ?? item.replace(/^`(.*)`$/u, "$1");
+// Split on ", " outside brackets, so link targets stay whole.
+const split = (value) => {
+  const items = [""];
+  let depth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (char === "(" || char === "[") depth += 1;
+    if (char === ")" || char === "]") depth -= 1;
+    if (!depth && char === "," && value[index + 1] === " ") items.push("");
+    else items[items.length - 1] += char;
+  }
+  return items.map((item) => item.trim()).filter(Boolean);
 };
 const entries = (value) =>
-  value
-    .split(/[,\n]/u)
-    .map((item) => item.trim().replace(/^[-*]\s+/u, ""))
-    .map((item) => item.match(/\]\(([^)]*)\)/u)?.[1] ?? item.replaceAll("`", ""))
-    .filter(Boolean);
+  value.split("\n").flatMap((line) => {
+    const item = line.trim().replace(/^[-*]\s+/u, "");
+    if (!item) return [];
+    const parts = split(item);
+    // A name that exists as written wins over reading the line as a list.
+    if (isFile(target(item))) {
+      if (parts.length > 1 && parts.every((part) => isFile(target(part))))
+        evidenceWarnings.push({ entry: item, reason: "reads as one file or a list; check report.md" });
+      return [target(item)];
+    }
+    return parts.flatMap((part) => {
+      const name = target(part);
+      const names = name.split(",").map((piece) => piece.trim());
+      return !isFile(name) && names.length > 1 && names.every(isFile) ? names : [name];
+    });
+  });
 
+const parseWarnings = [];
 const findings = [];
 const collected = [];
+
+// The runner writes exactly Severity, Category, URL, Summary, Actual, Evidence. Its Actual
+// holds raw annotation text (headings, fences, "Name:" lines), so read it by that shape.
+const runnerHead = (index, number) => {
+  const match = lines[index]?.match(FINDING);
+  return (
+    match &&
+    match[1].startsWith("ISSUE-") &&
+    (number === undefined || Number(match[2]) === number) &&
+    /^Severity: (Critical|High|Medium|Low)$/u.test(lines[index + 1] ?? "") &&
+    lines[index + 2]?.startsWith("Category: ") &&
+    lines[index + 3]?.startsWith("URL: ") &&
+    lines[index + 4]?.startsWith("Summary: ") &&
+    match
+  );
+};
+const runnerBlock = (index) => {
+  const match = runnerHead(index);
+  if (!match) return;
+  const next = Number(match[2]) + 1;
+  let actual = -1;
+  for (let at = index + 5; at < lines.length && !runnerHead(at, next); at += 1) {
+    if (actual === -1) {
+      if (lines[at].startsWith("Actual: ")) actual = at;
+      continue;
+    }
+    if (!lines[at].startsWith("Evidence: ")) continue;
+    let after = at + 1;
+    while (after < lines.length && !lines[after].trim()) after += 1;
+    const closes =
+      after === lines.length ||
+      /^##\s/u.test(lines[after]) ||
+      Number(lines[after].match(FINDING)?.[2]) === next;
+    if (!closes) continue;
+    const join = (from, to, label) =>
+      [lines[from].slice(label.length), ...lines.slice(from + 1, to)].join("\n");
+    return {
+      end: at,
+      finding: {
+        id: match[1],
+        title: match[3].trim(),
+        fields: {
+          severity: lines[index + 1].slice(10),
+          category: lines[index + 2].slice(10),
+          url: lines[index + 3].slice(5),
+          summary: join(index + 4, actual, "Summary: "),
+          actual: join(actual, at, "Actual: "),
+          evidence: lines[at].slice(10),
+        },
+        prose: [],
+        warnings: [],
+        raw: lines.slice(index, at + 1).join("\n"),
+      },
+    };
+  }
+};
+
 let finding;
 let field;
+let pause = false;
 let section = "";
-let fenced = false;
-for (const line of lines) {
-  // Inside a code fence a "#" is not a heading and "Name:" is not a field.
-  const inside = fenced;
-  if (/^\s*```/u.test(line)) fenced = !fenced;
-  const heading = !inside && line.match(/^(#{1,3})\s+(.*)$/u);
-  if (heading) {
+let fence;
+const close = () => {
+  finding = undefined;
+  field = undefined;
+};
+for (let index = 0; index < lines.length; index += 1) {
+  const line = lines[index];
+  const marker = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/u);
+  const inside = Boolean(fence);
+  if (!fence && marker) fence = { mark: marker[1], line: index + 1 };
+  else if (
+    fence &&
+    marker &&
+    marker[1][0] === fence.mark[0] &&
+    marker[1].length >= fence.mark.length &&
+    !marker[2].trim()
+  )
+    fence = undefined;
+
+  if (!inside) {
+    const block = runnerBlock(index);
+    if (block) {
+      findings.push(block.finding);
+      index = block.end;
+      close();
+      continue;
+    }
+  }
+  const heading = !inside && line.match(HEADING);
+  if (heading && heading[1].length <= 3) {
+    close();
     const match = line.match(FINDING);
-    finding = match && { id: match[1], title: match[2].trim(), fields: {}, prose: [] };
-    if (finding) findings.push(finding);
-    if (heading[1] === "##") section = heading[2].trim();
-    field = undefined;
+    if (match) {
+      finding = { id: match[1], title: match[3].trim(), fields: {}, prose: [], warnings: [], raw: line };
+      findings.push(finding);
+      pause = false;
+    }
+    if (heading[1].length === 2) section = heading[2].trim();
     continue;
   }
   if (!finding) {
     if (section === "Collected evidence") collected.push(...entries(line));
+    else if (section === "Findings" && line.trim() && line.trim() !== "No findings recorded.")
+      parseWarnings.push(`見出し形式でない本文があります（line ${index + 1}）: ${line.trim()}`);
     continue;
   }
-  const found = !inside && line.match(FIELD);
-  // The first occurrence wins: a later "URL: ..." inside Actual is quoted text.
-  const match = found && !(FIELDS[found[1].toLowerCase()] in finding.fields) && found;
-  // Evidence continues only as a list; prose after it belongs to the description.
-  if (!match && field === "evidence" && line.trim() && !/^\s*[-*]\s/u.test(line)) field = undefined;
-  if (match) {
-    field = FIELDS[match[1].toLowerCase()];
+  finding.raw += `\n${line}`;
+  const match = !inside && line.match(FIELD);
+  const name = match && FIELDS[match[1].toLowerCase()];
+  if (match && !(name in finding.fields)) {
+    field = name;
+    pause = false;
     finding.fields[field] = match[2];
-  } else if (field && !SINGLE_LINE.has(field)) {
-    finding.fields[field] += `\n${line}`;
-  } else {
-    finding.prose.push(line);
+    continue;
   }
+  if (match) finding.warnings.push(`${name} が 2 回あるため判断していません`);
+  if (match) finding.fields[name] = { ambiguous: finding.fields[name] };
+  if (!line.trim()) pause = true;
+  // After a blank line, only a list or a fence clearly continues a multiline field.
+  else if (
+    field &&
+    pause &&
+    !inside &&
+    !marker &&
+    !/^\s*(?:[-*]|\d+[.)])\s/u.test(line)
+  )
+    field = undefined;
+  if (field === "evidence" && line.trim() && !/^\s*[-*]\s/u.test(line)) field = undefined;
+  if (field && !SINGLE_LINE.has(field) && typeof finding.fields[field] === "string")
+    finding.fields[field] += `\n${line}`;
+  else finding.prose.push(line);
 }
+if (fence)
+  parseWarnings.push(
+    `閉じていないコードフェンス（line ${fence.line}）があり、以降の見出しを候補にしていません`,
+  );
 
-const report = path.join(root, "report.md");
-// A dogfood worktree report is cited without the local home path.
-const marker = report.lastIndexOf(`${path.sep}dogfood-output${path.sep}`);
-const sourceReport = marker === -1 ? report : report.slice(marker + 1);
 console.log(
   JSON.stringify(
     {
       report,
       evidenceRoot: root,
       runStatus,
-      evidenceStatus: status("Evidence status", EVIDENCE_STATUSES),
+      evidenceStatus,
       attemptDirectory: values("Attempt directory")[0] ?? null,
       warnings,
       failures,
-      findings: findings.map(({ id, title, fields, prose }) => {
-        const value = (name) => fields[name]?.trim() || null;
+      parseWarnings,
+      findings: findings.map(({ id, title, fields, prose, warnings: notes, raw }) => {
+        const value = (name) =>
+          typeof fields[name] === "string" ? fields[name].trim() || null : null;
         const severity = value("severity")?.toLowerCase();
         return {
           id,
@@ -158,13 +316,15 @@ console.log(
             .split("\n")
             .map((step) => step.trim().replace(/^(?:\d+[.)]|[-*])\s+/u, ""))
             .filter(Boolean),
-          evidence: entries(fields.evidence ?? "")
+          evidence: entries(value("evidence") ?? "")
             .map(evidence)
             .filter(Boolean),
-          path: value("path") ?? "runner",
+          path: "path" in fields ? value("path") : "runner",
           description: prose.join("\n").trim() || null,
+          warnings: notes,
+          raw: raw.trimEnd(),
           evidence_root: root,
-          source_report: sourceReport,
+          source_report: report,
         };
       }),
       collectedEvidence: collected.map(evidence).filter(Boolean),
