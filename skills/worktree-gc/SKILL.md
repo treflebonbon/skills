@@ -9,7 +9,7 @@ description: 緊急時に repo-local worktree (.claude/worktrees / .worktrees / 
 
 ## Steps
 
-1. `git worktree list --porcelain` の先頭 record から main worktree の絶対パスを `GC_REPO` にする。linked worktree 内の `--show-toplevel` は現在の checkout を返すので使わない。先頭 record に `bare` がある、または Git 管理情報を解決できない場合は適用せず、必要な確認事項を報告する。
+1. `git worktree list --porcelain` の先頭 record から main worktree の絶対パスを `GC_REPO` にする。linked worktree 内の `--show-toplevel` は現在の checkout を返すので使わない。`git -C "$GC_REPO" rev-parse --is-bare-repository` が `false` であることを確認し、bare repo や Git 管理情報を解決できない場合は適用せず、必要な確認事項を報告する。
 2. `bash <skill-dir>/scripts/worktree-gc.sh --diagnose --repo "$GC_REPO" --roots ".claude/worktrees,.worktrees,tmp/implement-issue/worktrees" --max-report 50` を実行し、まず `summary` を読む。
 3. `candidates` と主な keep 理由（`out_of_root`、`keep_dirty`、`keep_detached`、`keep_unique`、`keep_open_pr`）をユーザーに示す。明細は必要な時だけ TSV を抜粋する。
 4. 適用するか、age 閾値を変えるかをユーザーに確認する（選択式の質問ツールがあれば使う）。現在の checkout が削除候補に含まれる場合は `--apply` を実行せず、稼働中の作業として報告する（単体 script にはプロセス検出がない）。
