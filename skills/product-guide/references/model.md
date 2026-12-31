@@ -17,7 +17,7 @@
   ],
   "glossary": [{ "term": "…", "meaning": "…" }],
   "unconfirmed": ["確認できていない事項"],
-  "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\" では feature か scope が必須、どちらもなければ任意（警告）", "scope": "out-of-scope（任意。ガイドの対象外で見つけた食い違い。feature とは同時に書けない）", "code": <claim>, "decision": <claim> }],
+  "conflicts": [{ "summary": "…", "feature": "食い違いが関わる機能名。writingRules \"1\"・\"2\" では feature か scope が必須、どちらもなければ任意（警告）", "scope": "out-of-scope（任意。ガイドの対象外で見つけた食い違い。feature とは同時に書けない）", "code": <claim>, "decision": <claim> }],
   "writingRules": "1",  // 任意。文書規則の版（"1" / "2"）。指定すると違反がエラー、なければ警告。"2" は見た目の規則も検査する（references/writing-rules.md）
   "overview": ["このガイドでわかること（1 行 1 文、3 行まで）"],  // 任意。"2" では必須。冒頭に出る
   "examples": [{ "id": "X1", "feature": "機能名", "title": "条件（「〜とき」に続く形で書く）", "expected": "期待する結果", "evidence": ["E1"] }],  // 任意。代表例。document の受入条件になる
@@ -88,7 +88,7 @@
 - `operations` は利用者が画面と照合する公開操作名で、`evidence.symbol` は根拠としての内部コードシンボル。別の項目であり、`public` では `evidence` 全体が出力に渡らない。公開操作名にコードのシンボル名を書かない。
 - `public` の自由記述に、パス・シンボル・コミット ID・ADR／issue 番号・ブランチ名などの実装詳細を書かない。走査の範囲と限界は [wiki 形式](wiki.md)の「保証の範囲」。
 
-- `decision` は機能ごとの任意の判断図（木）。`start` は始点の ID。各ノードは `question` と `options`（`label`・`next`）か `result`（読者が取るべき対応）のどちらかで、`question` と `result` は対象版の根拠を引く主張。始点からすべてのノードに到達し、すべての経路が結果で終わる。`validate` は循環、合流（複数の選択肢が同じノードへ進む形）、同じ質問内の `label` の重複、ノード 21 個以上・深さ 7 段以上・選択肢 6 件以上を拒否する。
+- `decision` は機能ごとの任意の判断図（木）。`start` は始点の ID。各ノードは `question` と `options`（`label`・`next`）か `result`（読者が取るべき対応）のどちらかで、`question` と `result` は対象版の根拠を引く主張。始点からすべてのノードに到達し、すべての経路が結果で終わる。`validate` は循環、合流（複数の選択肢が同じノードへ進む形）、同じ質問内の `label` の重複、ノード 21 個以上・質問の深さ 7 段以上・選択肢 6 件以上を拒否する。
 - 推測・未確認だけの主張が 1 件でもある判断図は図ごと外れ、その主張は巻末へ回る。食い違いで保留中の機能の結果は「必要な対応は確定していません」になる。`label` と主張の文章は `public` の検査と文書規則の対象。
 
 - `flowCaption`・`statesCaption`・`decisionCaption`・`storiesCaption` は、図の主張を 1 文で書く図のキャプション。図の下に作成者の文を出す。未確認の手順・遷移・ストーリーを除いた図では、残った内容から説明文を自動生成する。判断結果が保留のときは、説明文にも保留の案内を出す。`writingRules: "2"` では、図がある機能・ストーリーごとに必須で、句点で終わる 1 文でなければ `validate` がエラーにする。
