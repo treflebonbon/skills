@@ -18,12 +18,12 @@ metadata:
   npm install --save-dev @marp-team/marp-cli@4.5.1
   ```
 
-- PDF・PowerPoint・画像への書き出しには [Google Chrome](https://www.google.com/chrome/)、[Microsoft Edge](https://www.microsoft.com/edge/download)、[Mozilla Firefox](https://www.mozilla.org/firefox/new/) のいずれかが要る（plugin には含めない）。依頼されていて browser がなければ、その書き出しを始めず公式導入先を案内する。HTML 出力だけなら不要。
+- PDF・PowerPoint・画像への書き出しには [Google Chrome](https://www.google.com/chrome/)、[Microsoft Edge](https://www.microsoft.com/edge/download)、[Mozilla Firefox](https://www.mozilla.org/firefox/new/) の最新 stable 版のいずれかが要る（plugin には含めない）。依頼されていて browser がなければ、その書き出しを始めず公式導入先を案内する。HTML 出力だけなら不要。
 
 ## 作成と書き出し
 
 - 対象の資料、出力形式、保存先を確認する。不明な点で内容や保存先の選択が変わるなら、作成前にユーザーへ尋ねる。
-- 内容は slide-guidelines、frontmatter と構成は design-template に従う。元資料の事実と意図を保ち、依頼されていない主張や装飾、新しい theme や slide design を加えない。
+- 内容は slide-guidelines、frontmatter と構成は design-template に従う。theme を `default` に替えた場合は、その選択を伝える。元資料の事実と意図を保ち、依頼されていない主張や装飾、新しい theme や slide design を加えない。
 - Markdown と PDF は依頼された保存先か対象プロジェクトの作業領域へ出力し、plugin 配布物、skill ディレクトリ、固定 checkout には置かない。
 - 出力先に既存ファイルがあり上書きの許可が不明なら、先にユーザーへ確認する。
 - 変換は次の形。`marp` がなければ `npx --yes @marp-team/marp-cli@4.5.1` を使う。ローカル画像を含み、その Markdown を信頼できる場合にだけ `--allow-local-files` を加える。
