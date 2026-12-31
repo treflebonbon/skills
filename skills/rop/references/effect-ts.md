@@ -6,7 +6,7 @@
 | --- | --- |
 | bind | 中間値や分岐がある手順は `Effect.gen` と `yield*`（推奨）。直線的な変換は `pipe` と `Effect.flatMap` |
 | map | `Effect.map`。`gen` の中の純粋な変換は `const x = f(y)` |
-| tee | `Effect.tap`。失敗しうる副作用は `gen` の中で `yield*` する。どちらも成功時は元の値を返す |
+| tee | `Effect.tap`。`Effect.tap` は成功時に元の値を返す。失敗しうる副作用は `gen` の中で `yield*` し、その後で元の値を `return` する |
 | tryCatch | `Effect.try` / `Effect.tryPromise` に `catch` で型付きエラーを返させる。system boundary だけで使い、内部の Effect コードは throw しない |
 | doubleMap | `Effect.mapBoth({ onSuccess, onFailure })`、または `map` と `mapError` |
 | plus | fail-fast は `Effect.all`（配列も `{ name: ..., email: ... }` の struct も可）。蓄積は `Effect.validateAll(effects, (effect) => effect)` |
