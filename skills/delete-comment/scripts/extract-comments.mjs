@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Lists TS/JS comments of one committed revision as JSON facts. Read-only.
 // Usage: extract-comments.mjs [--ref <rev>] [--direct] [--exclude <path>]... [<scope>]
-// Exit codes: 0 listed, 1 git or parser failure, 2 bad arguments or ast-grep missing.
+// Exit codes: 0 listed (files the parser rejects are in `failed`), 1 git failure,
+// 2 bad arguments or a missing command.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -22,10 +23,11 @@ const stop = (code, message) => {
   process.exit(code);
 };
 
-const run = (command, args, input) => {
+const run = (command, args, input, onFailure = (message) => stop(1, message)) => {
   const result = spawnSync(command, args, { input, maxBuffer: 256 * 1024 * 1024 });
   if (result.error?.code === "ENOENT") stop(2, `${command} がありません`);
-  if (result.status !== 0) stop(1, `${command} が失敗しました: ${result.stderr ?? result.error}`);
+  if (result.status !== 0)
+    return onFailure(`${command} が失敗しました: ${result.stderr ?? result.error}`);
   return result.stdout.toString("utf-8");
 };
 
@@ -75,6 +77,9 @@ const scan = (language, kind, source) =>
       `{id: x, language: ${language}, severity: hint, rule: {kind: ${kind}}}`,
     ],
     source,
+    (message) => {
+      throw new Error(message.replace(/^.*?が失敗しました: /u, "").trim());
+    },
   )
     .split("\n")
     .filter(Boolean)
@@ -89,10 +94,11 @@ const report = {
   unsupported: [],
   nonRegular: [],
   excluded: [],
+  failed: [],
 };
 for (const entry of entries) {
   if (!isDirect(entry.path)) continue;
-  if (exclude.some((item) => inside(entry.path, item.replace(/\/$/, "")))) {
+  if (exclude.some((item) => inside(entry.path, path.posix.normalize(item).replace(/\/$/, "")))) {
     report.excluded.push(entry.path);
     continue;
   }
@@ -106,18 +112,26 @@ for (const entry of entries) {
     continue;
   }
   const source = git("cat-file", "blob", entry.blob);
-  const comments = scan(language, "comment", source).map((match) => ({
-    line: match.range.start.line + 1,
-    endLine: match.range.end.line + 1,
-    text: match.text,
-  }));
+  let comments;
+  let syntaxErrorNodes;
+  try {
+    comments = scan(language, "comment", source).map((match) => ({
+      line: match.range.start.line + 1,
+      endLine: match.range.end.line + 1,
+      text: match.text,
+    }));
+    syntaxErrorNodes = scan(language, "ERROR", source).length;
+  } catch (error) {
+    report.failed.push({ path: entry.path, reason: error.message });
+    continue;
+  }
   const lines = new Set();
   for (const { line, endLine } of comments)
     for (let number = line; number <= endLine; number += 1) lines.add(number);
   report.files.push({
     path: entry.path,
     language,
-    syntaxErrorNodes: scan(language, "ERROR", source).length,
+    syntaxErrorNodes,
     astGrepIgnore: source.includes("ast-grep-ignore"),
     commentLines: lines.size,
     comments,

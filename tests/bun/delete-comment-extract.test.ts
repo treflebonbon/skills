@@ -97,14 +97,36 @@ test.skipIf(!astGrep)("literal paths, --direct, --exclude, symlinks and unsuppor
 
 test("stops with a distinct exit code for bad arguments, a bad ref and a missing ast-grep", () => {
   const { directory } = repository({ "a.ts": "// a\n" });
-  expect(run(directory, ["--nope"]).status).toBe(2);
+  const unknown = run(directory, ["--nope"]);
+  expect(unknown.status).toBe(2);
+  expect(unknown.stderr).toContain("--nope");
   const badRef = run(directory, ["--ref", "no-such-ref"]);
   expect(badRef.status).toBe(1);
   expect(badRef.stdout).toBe("");
+  expect(badRef.stderr).toContain("git が失敗しました");
+  expect(run(directory, ["--ref", "HEAD"]).status).toBe(0);
   const bin = fs.mkdtempSync(join(tmpdir(), "delete-comment-bin-"));
   for (const tool of ["git", "node"]) fs.symlinkSync(Bun.which(tool)!, join(bin, tool));
   const missing = run(directory, [], { ...process.env, PATH: bin });
   expect(missing.status).toBe(2);
   expect(missing.stderr).toContain("ast-grep");
   expect(missing.stdout).toBe("");
+});
+
+test("one file the parser rejects is reported and the rest are still listed", () => {
+  const { directory } = repository({ "a.ts": "// a\n", "bad.ts": "// BOOM\n", "v/x.ts": "// x\n" });
+  const bin = fs.mkdtempSync(join(tmpdir(), "delete-comment-bin-"));
+  for (const tool of ["git", "node", "cat", "grep"])
+    fs.symlinkSync(Bun.which(tool)!, join(bin, tool));
+  fs.writeFileSync(
+    join(bin, "ast-grep"),
+    '#!/bin/sh\n[ "$1" = --version ] && { echo fake; exit 0; }\ngrep -q BOOM && { echo parse failed >&2; exit 3; }\nexit 0\n',
+    { mode: 0o755 },
+  );
+  const result = run(directory, ["--exclude", "./v/"], { ...process.env, PATH: bin });
+  expect(result.status, result.stderr).toBe(0);
+  const out = JSON.parse(result.stdout);
+  expect(out.files.map((f: any) => f.path)).toEqual(["a.ts"]);
+  expect(out.failed).toEqual([{ path: "bad.ts", reason: "parse failed" }]);
+  expect(out.excluded).toEqual(["v/x.ts"]);
 });
