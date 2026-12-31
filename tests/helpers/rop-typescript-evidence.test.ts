@@ -360,3 +360,6 @@ contract("test_target_bun_config_cannot_preload_target_code", (f) => {
   f.stub(0, "[]");
   expect(f.scan(["main.ts"], f.bin).status).toBe("ok");
 });
+
+// delete-comment の実物 ast-grep 試験は、この CI ジョブで必ず走らせる。
+import "./delete-comment-real";

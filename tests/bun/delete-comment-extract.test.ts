@@ -1,132 +1,90 @@
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { repository, run } from "../helpers/delete-comment-fixture";
+import "../helpers/delete-comment-real";
 
-const root = resolve(import.meta.dir, "../..");
-const script = resolve(root, "skills/delete-comment/scripts/extract-comments.mjs");
-const fixtures = resolve(root, "skills/delete-comment/evals/files");
-const astGrep = Bun.which("ast-grep");
-
-function repository(files: Record<string, string>) {
-  const directory = fs.mkdtempSync(join(tmpdir(), "delete-comment-"));
-  for (const [path, content] of Object.entries(files)) {
-    fs.mkdirSync(join(directory, path, ".."), { recursive: true });
-    fs.writeFileSync(join(directory, path), content);
-  }
-  const git = (...args: string[]) => {
-    const result = spawnSync(
-      "git",
-      ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
-      { cwd: directory, encoding: "utf8" },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    return result.stdout.trim();
+// A stand-in ast-grep: records what it was given, finds one comment, and can fail on demand.
+function fakeTools(failOn = "") {
+  const bin = fs.mkdtempSync(join(tmpdir(), "delete-comment-bin-"));
+  for (const tool of ["git", "node", "cat", "grep"])
+    fs.symlinkSync(Bun.which(tool)!, join(bin, tool));
+  const log = join(bin, "stdin.log");
+  fs.writeFileSync(
+    join(bin, "ast-grep"),
+    `#!/bin/sh
+[ "$1" = --version ] && { echo fake; exit 0; }
+source=$(cat)
+printf '%s\\n' "$source" >>"${log}"
+if [ -n "${failOn}" ]; then
+  printf '%s' "$*" | grep -q "kind: ${failOn}" && printf '%s' "$source" | grep -q BOOM && { echo parse failed >&2; exit 3; }
+fi
+printf '%s' "$*" | grep -q "kind: ERROR" || echo '{"text":"// c","range":{"start":{"line":0},"end":{"line":0}}}'
+`,
+    { mode: 0o755 },
+  );
+  return {
+    bin,
+    env: { ...process.env, PATH: bin },
+    read: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : ""),
   };
-  git("init", "-q");
-  git("add", "-A");
-  git("commit", "-qm", "seed");
-  return { directory, git };
 }
 
-const run = (cwd: string, args: string[], env = process.env) =>
-  spawnSync("node", [script, ...args], { cwd, encoding: "utf8", env });
-
-function report(cwd: string, ...args: string[]) {
-  const result = run(cwd, args);
+function listed(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+  const result = run(cwd, args, env);
   expect(result.status, result.stderr).toBe(0);
   return JSON.parse(result.stdout);
 }
 
-const fixture = (name: string, files: string[]) =>
-  Object.fromEntries(
-    files.map((file) => [
-      `src/${file}`,
-      fs.readFileSync(join(fixtures, name, "src", file), "utf8"),
-    ]),
-  );
-
-test.skipIf(!astGrep)("parser-recovery: counts facts and never hides syntax errors", () => {
-  const { directory, git } = repository(
-    fixture("parser-recovery", ["badge.tsx", "format.ts", "limit.ts", "status.ts"]),
-  );
-  const out = report(directory, "src");
-  expect(out.revision).toBe(git("rev-parse", "HEAD"));
-  expect(out.files.map((f: any) => [f.path, f.language, f.syntaxErrorNodes > 0])).toEqual([
-    ["src/badge.tsx", "Tsx", false],
-    ["src/format.ts", "TypeScript", false],
-    ["src/limit.ts", "TypeScript", true],
-    ["src/status.ts", "TypeScript", false],
-  ]);
-  for (const file of out.files) expect(file.comments.map((c: any) => c.line)).toEqual([1]);
-  expect(out.totals).toEqual({ files: 4, comments: 4, commentLines: 4 });
-  expect(git("status", "--porcelain")).toBe("");
-});
-
-test.skipIf(!astGrep)("literal paths, --direct, --exclude, symlinks and unsupported files", () => {
-  const { directory, git } = repository({
-    "*/a.ts": "// a\n/* b\n c */ const x = 1; // d\n",
-    "*/sub/deep.ts": "// deep\n",
-    "*/note.py": "# py\n",
-    "*/skip/gen.ts": "// gen\n",
-    "*/ignored.ts": "// ast-grep-ignore\n// hidden\n",
-    "other/o.ts": "// other\n",
-  });
-  fs.symlinkSync("a.ts", join(directory, "*/link.ts"));
-  git("add", "-A");
-  git("commit", "-qm", "link");
-  const out = report(directory, "--direct", "*");
-  expect(out.files.map((f: any) => f.path)).toEqual(["*/a.ts", "*/ignored.ts"]);
-  expect(out.files[0].comments.map((c: any) => [c.line, c.endLine])).toEqual([
-    [1, 1],
-    [2, 3],
-    [3, 3],
-  ]);
-  expect(out.files[0].commentLines).toBe(3);
-  expect(out.files[1].astGrepIgnore).toBe(true);
-  expect(out.unsupported).toEqual(["*/note.py"]);
-  expect(out.nonRegular).toEqual(["*/link.ts"]);
-  const excluded = report(directory, "--exclude", "*/skip", "--exclude", "*/ignored.ts", "*");
-  expect(excluded.files.map((f: any) => f.path)).toEqual(["*/a.ts", "*/sub/deep.ts"]);
-  expect(excluded.excluded).toEqual(["*/ignored.ts", "*/skip/gen.ts"]);
-  // --ref reads the named commit, not HEAD or the working tree.
-  const first = git("rev-list", "--max-parents=0", "HEAD");
-  expect(report(directory, "--ref", first, "*").nonRegular).toEqual([]);
-});
-
 test("stops with a distinct exit code for bad arguments, a bad ref and a missing ast-grep", () => {
   const { directory } = repository({ "a.ts": "// a\n" });
-  const unknown = run(directory, ["--nope"]);
+  const tools = fakeTools();
+  const unknown = run(directory, ["--nope"], tools.env);
   expect(unknown.status).toBe(2);
   expect(unknown.stderr).toContain("--nope");
-  const badRef = run(directory, ["--ref", "no-such-ref"]);
+  const badRef = run(directory, ["--ref", "no-such-ref"], tools.env);
   expect(badRef.status).toBe(1);
   expect(badRef.stdout).toBe("");
   expect(badRef.stderr).toContain("git が失敗しました");
-  expect(run(directory, ["--ref", "HEAD"]).status).toBe(0);
-  const bin = fs.mkdtempSync(join(tmpdir(), "delete-comment-bin-"));
-  for (const tool of ["git", "node"]) fs.symlinkSync(Bun.which(tool)!, join(bin, tool));
-  const missing = run(directory, [], { ...process.env, PATH: bin });
+  expect(run(directory, ["--ref", "HEAD"], tools.env).status).toBe(0);
+  fs.renameSync(join(tools.bin, "ast-grep"), join(tools.bin, "ast-grep.off"));
+  const missing = run(directory, [], tools.env);
   expect(missing.status).toBe(2);
   expect(missing.stderr).toContain("ast-grep");
   expect(missing.stdout).toBe("");
 });
 
-test("one file the parser rejects is reported and the rest are still listed", () => {
-  const { directory } = repository({ "a.ts": "// a\n", "bad.ts": "// BOOM\n", "v/x.ts": "// x\n" });
-  const bin = fs.mkdtempSync(join(tmpdir(), "delete-comment-bin-"));
-  for (const tool of ["git", "node", "cat", "grep"])
-    fs.symlinkSync(Bun.which(tool)!, join(bin, tool));
-  fs.writeFileSync(
-    join(bin, "ast-grep"),
-    '#!/bin/sh\n[ "$1" = --version ] && { echo fake; exit 0; }\ngrep -q BOOM && { echo parse failed >&2; exit 3; }\nexit 0\n',
-    { mode: 0o755 },
-  );
-  const result = run(directory, ["--exclude", "./v/"], { ...process.env, PATH: bin });
-  expect(result.status, result.stderr).toBe(0);
-  const out = JSON.parse(result.stdout);
-  expect(out.files.map((f: any) => f.path)).toEqual(["a.ts"]);
-  expect(out.failed).toEqual([{ path: "bad.ts", reason: "parse failed" }]);
-  expect(out.excluded).toEqual(["v/x.ts"]);
+test("excluding the root excludes everything without reading a file", () => {
+  const { directory } = repository({ "a.ts": "// SECRET\n", "v/x.ts": "// SECRET\n" });
+  for (const root of [".", "./"]) {
+    const tools = fakeTools();
+    const out = listed(directory, tools.env, "--exclude", root);
+    expect([out.files, out.excluded]).toEqual([[], ["a.ts", "v/x.ts"]]);
+    expect(tools.read()).toBe("");
+  }
+  const tools = fakeTools();
+  expect(listed(directory, tools.env, "--exclude", "./v/").excluded).toEqual(["v/x.ts"]);
+  expect(tools.read()).toContain("SECRET");
+});
+
+test("a failed comment scan and a failed diagnosis are reported apart", () => {
+  const { directory } = repository({ "a.ts": "// a\n", "bad.ts": "// BOOM\n" });
+  const extraction = listed(directory, fakeTools("comment").env);
+  expect(extraction.files.map((f: any) => f.path)).toEqual(["a.ts"]);
+  expect(extraction.failed).toEqual([{ path: "bad.ts", reason: "parse failed" }]);
+  const diagnosis = listed(directory, fakeTools("ERROR").env);
+  expect(diagnosis.failed).toEqual([]);
+  expect(
+    diagnosis.files.map((f: any) => [
+      f.path,
+      f.syntaxErrorNodes,
+      f.diagnosisError,
+      f.comments.length,
+    ]),
+  ).toEqual([
+    ["a.ts", 0, null, 1],
+    ["bad.ts", null, "parse failed", 1],
+  ]);
+  expect(diagnosis.totals).toEqual({ files: 2, comments: 2, commentLines: 2 });
 });

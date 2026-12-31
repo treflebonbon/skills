@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Lists TS/JS comments of one committed revision as JSON facts. Read-only.
 // Usage: extract-comments.mjs [--ref <rev>] [--direct] [--exclude <path>]... [<scope>]
-// Exit codes: 0 listed (files the parser rejects are in `failed`), 1 git failure,
+// Exit codes: 0 listed (a failed comment scan is in `failed`, a failed syntax diagnosis
+// is the file's `diagnosisError`), 1 git failure,
 // 2 bad arguments or a missing command.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -96,9 +97,10 @@ const report = {
   excluded: [],
   failed: [],
 };
+const excluded = exclude.map((item) => path.posix.normalize(item).replace(/\/$/, ""));
 for (const entry of entries) {
   if (!isDirect(entry.path)) continue;
-  if (exclude.some((item) => inside(entry.path, path.posix.normalize(item).replace(/\/$/, "")))) {
+  if (excluded.some((item) => item === "." || inside(entry.path, item))) {
     report.excluded.push(entry.path);
     continue;
   }
@@ -113,17 +115,22 @@ for (const entry of entries) {
   }
   const source = git("cat-file", "blob", entry.blob);
   let comments;
-  let syntaxErrorNodes;
   try {
     comments = scan(language, "comment", source).map((match) => ({
       line: match.range.start.line + 1,
       endLine: match.range.end.line + 1,
       text: match.text,
     }));
-    syntaxErrorNodes = scan(language, "ERROR", source).length;
   } catch (error) {
     report.failed.push({ path: entry.path, reason: error.message });
     continue;
+  }
+  let syntaxErrorNodes = null;
+  let diagnosisError = null;
+  try {
+    syntaxErrorNodes = scan(language, "ERROR", source).length;
+  } catch (error) {
+    diagnosisError = error.message;
   }
   const lines = new Set();
   for (const { line, endLine } of comments)
@@ -132,6 +139,7 @@ for (const entry of entries) {
     path: entry.path,
     language,
     syntaxErrorNodes,
+    diagnosisError,
     astGrepIgnore: source.includes("ast-grep-ignore"),
     commentLines: lines.size,
     comments,

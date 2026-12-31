@@ -10,20 +10,11 @@ node <skill-dir>/scripts/extract-comments.mjs [--ref <コミット>] [--direct] 
 
 出力の読み方:
 
-- `syntaxErrorNodes` が 1 以上のファイルは構文エラーあり。検出済み件数（0 件を含む）と未確認範囲を示し、ファイル全体の件数は未確定とする。
-- `syntaxErrorNodes` が 0 でも、構文が正しいとは断定しない。パーサーが欠落トークンだけを挿入する構文エラーは `ERROR` ノードにならないので、件数を確定するには、下の別解析でも確かめる。
-- `astGrepIgnore` が true のファイルはコメントが欠けることがある。別の構文解析器で補うか、集計の未確認範囲として示す。
-- `failed` は解析器が失敗したファイル。対象と理由を報告し、件数は未確定とする。
+- 構文エラーが見つかったファイル（`syntaxErrorNodes` が 1 以上）や診断できなかったファイル（`diagnosisError` あり）は、検出済み件数（0 件を含む）と未確認範囲を示し、ファイル全体の件数は未確定とする。
+- パーサーが欠落トークンだけを挿入し `ERROR` ノードを作らない構文エラーは、この診断では検出できないので、`syntaxErrorNodes` が 0 でも構文が正しいとは断定せず、未確認範囲に含める。確かめる手段の例: 出力の `revision` の blob（`git cat-file blob <revision>:<path>`）をリポジトリの外へ書き出し、TypeScript と `.jsx` は `bun build --no-bundle`、`.js`・`.mjs`・`.cjs` は `node --check` で構文を解析する。作業ツリーのファイルは使わない。
+- `astGrepIgnore` が true のファイルは走査結果からコメントが欠けることがあるため、別の構文解析器で補うか、集計の未確認範囲として示す。
+- `failed` はコメントの抽出に失敗したファイル。対象と理由を報告し、件数は未確定とする。
 - `unsupported` と `nonRegular` は未解析。別言語は対応する grammar とコメントのノード種別を確認して、同じ規則で解析する。
+- 抽出の欠落、診断の失敗、`ast-grep-ignore` が残る限り、総数は未確定とする。
 
-## 別解析
-
-出力の `revision` と同じ版の blob を、リポジトリの外の一時ディレクトリに元の拡張子で書き出して、実行せずに構文解析する。作業ツリーのファイルは使わない。
-
-```sh
-git cat-file blob <revision>:<path> > <一時ディレクトリ>/<ファイル名>
-```
-
-TypeScript と `.jsx` は `bun build --no-bundle` などの transpile、`.js`・`.mjs`・`.cjs` は `node --check` を使う。エラーがなければ確定とし、エラーが出たか確かめられないファイルは未確認範囲に含める。
-
-Node.js がない環境では、`git ls-tree` と `git cat-file blob` で対象版を読み、`ast-grep scan --stdin` を `kind: comment` と `kind: ERROR` で実行する。行番号は 0 始まりなので 1 を足す。
+この script が使えない場合（Node.js や `ast-grep` がないなど）は、同じ版の追跡済みの通常ファイルを `git ls-tree` と `git cat-file blob` で読み、使える構文解析器で同じ範囲と規則のとおりに抽出する。`ast-grep scan --stdin` を使うなら `kind: comment` と `kind: ERROR` を実行し、0 始まりの行番号に 1 を足す。
