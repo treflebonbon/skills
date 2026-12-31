@@ -1,6 +1,6 @@
 # Open the sheet for the human
 
-Paths here are relative to the loaded `SKILL.md`: `skill_dir` is its directory and `plugin_root` is two levels up. The sheet is the session-owned HTML to show.
+Paths here are relative to the loaded `SKILL.md`: `skill_dir` is its directory and `plugin_root` is two levels up. The sheet is the session-owned HTML to show. A run is *background* when the invocation says so or no human is watching the screen: then open no browser, start no server, write no open command, and give only the file link.
 
 For an interactive invocation, open the question sheet for the human in the first of these that works; background runs open no browser at all (internal or otherwise) and only provide the link. Use one sheet tab, visible to the human.
 
