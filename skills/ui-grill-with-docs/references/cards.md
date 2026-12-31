@@ -20,7 +20,7 @@
 
 | 位置 | キー | 規則 |
 | --- | --- | --- |
-| round | `sessionId` `roundId` `title` | 空でない文字列。`sessionId` は session で一意かつ不変、`roundId` はラウンドごとに変える |
+| round | `sessionId` `roundId` `title` | 空でない文字列。`sessionId` はセッションごとに一意で、セッション中は変えない、`roundId` はラウンドごとに変える |
 | question | `id` | 英数字・`_`で始まり、英数字・`_ . : -` だけ。ラウンド内で一意。繰り越しても変えない |
 | question | `title` `prompt` `recommendation` | 空でない文字列 |
 | question | `type` | `single` `multiple` `text` |
