@@ -52,4 +52,15 @@
 
 ## studio の文書との対応
 
-`studio` の文書は、`studio/src/to-core.mjs` の `studioToCore` でコアへ射影する。JSON は変えず、ID を保つ。業務ルール・代表例（シナリオ）・用語（用語集）がコアの項目になり、節点と辺は根拠区分と提案区分を付けたグラフ層の項目になる。`retired`・コメント・検証記録・編集往復は `studio` の層に残り、コアに入らない。対応の詳細は [studio のモデル仕様](../studio/references/model.md)にある。
+`studio` の文書は、`studio/src/to-core.mjs` の `studioToCore` でコアへ射影する。JSON は変えず、ID を保つ。業務ルール・代表例（シナリオ）・用語（用語集）がコアの項目になり、節点と辺は根拠区分と提案区分を付けたグラフ層の項目になる。`retired`・コメント・検証記録・編集往復は `studio` の層に残り、コアに入らない。
+
+### Projection onto the common core
+
+`studio/src/to-core.mjs` (`studioToCore`) reads a document and projects it onto the common core without changing the JSON, so the schemaVersion, the edit round trip and `dist/` stay as they are. The mapping rules live in `../core/core.mjs` and are documented in this specification. IDs are kept, so a core item or graph entry points back to the studio record by ID.
+
+- Rules become core rules. `origin` maps to the evidence kind (`code`→`code-verified`, `agreement`→`approved-decision`, `inference`→`inferred`, `proposal`→`unverified`). The proposal kind is `proposed` when `origin` is `proposal` or the rule's `model` is `proposed`, otherwise `current`.
+- Scenarios become core examples (representative examples). A `confirmed` scenario is `code-verified`, a `draft` one `unverified`. The proposal kind follows `model`.
+- Glossary entries become core terms. `confirmed` is `approved-decision`, `draft` is `unverified`; the proposal kind is `current`. An entry with an empty definition is valid in studio but cannot be a core term, so it is left out of the core and listed in `skipped`.
+- Nodes and edges stay in the graph layer. Each gets an evidence kind from its `origin`. An `origin` of `proposal` always makes the item `proposed`, even in `models.current` or in an unchanged copy. For all other origins, items in `models.current` are `current`. Items in `models.proposed` are `current` only when the same ID in `models.current` has identical content. Otherwise they are `proposed`.
+- `retired` records, comments, the verification records (existing tests, candidates, user stories) and the edit round trip stay in the studio layer. They are returned as they are, or not at all, and never enter the core.
+- Studio has no feature concept, so the core's `features` is empty.
