@@ -4,7 +4,7 @@
 
 ## Structure
 
-Separate slides with `---`. `dracula` needs a theme CSS registered in the target project; without it use `default` and say so.
+Separate slides with `---`.
 
 ```markdown
 ---
