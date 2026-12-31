@@ -1,40 +1,18 @@
 # コメント抽出の手順
 
-Git リポジトリのルートから、対象パスをリポジトリ相対のリテラルとして絞る。次は指定のコミット参照 `ref`（未指定なら HEAD）を固定し、ファイル名と blob ID を調べる例。
+調べるリポジトリの中で、この skill の `scripts/extract-comments.mjs` を実行する（Node.js と `ast-grep` が必要）。
 
 ```sh
-revision=$(git rev-parse --verify --end-of-options "${ref:-HEAD}^{commit}")
-git --literal-pathspecs ls-tree -r -z --full-tree "$revision" -- "${scope:-.}"
+node <skill-dir>/scripts/extract-comments.mjs [--ref <コミット>] [--direct] [--exclude <パス>]... [<対象パス>]
 ```
 
-列挙結果から通常ファイル（mode `100644` または `100755`）の blob ID を使う。ディレクトリ直下だけが対象なら、ディレクトリ名を除いた相対名に `/` が含まれないファイルを選ぶ。文字列用の glob では `*` が `/` にも一致する場合がある。
+対象版の TypeScript/JavaScript の通常ファイルを読み取り専用で走査し、JSON を出力する。パスはすべてリポジトリのルートからの相対で、リテラルとして扱う。`--direct` はディレクトリ直下だけ、`--exclude` はファイルまたはディレクトリの除外（複数可）。終了コードは 0 が出力成功、1 が Git か解析器の失敗、2 が引数の誤りか `ast-grep` 不足。
 
-インストール済みの `ast-grep` を使う TypeScript の例。ファイル名は最初の列挙結果と対応付ける。`.ts` には `TypeScript`、`.tsx` には `Tsx` を選ぶ。別言語では対応する grammar とコメントのノード種別を確認する。
+出力の読み方:
 
-```sh
-git cat-file blob "$blob" | ast-grep scan --stdin --json=stream --inline-rules '
-id: comment-inventory
-language: TypeScript
-severity: hint
-rule:
-  kind: comment
-'
-```
+- `syntaxErrorNodes` が 1 以上のファイルは構文エラーあり。検出済み件数（0 件を含む）と未確認範囲を示し、ファイル全体の件数は未確定とする。
+- `syntaxErrorNodes` が 0 でも、構文が正しいとは断定しない。パーサーが欠落トークンだけを挿入する構文エラーは `ERROR` ノードにならないので、この分は未確認範囲に含める。
+- `astGrepIgnore` が true のファイルはコメントが欠けることがある。別の構文解析器で補うか、集計の未確認範囲として示す。
+- `unsupported` と `nonRegular` は未解析。別言語は対応する grammar とコメントのノード種別を確認して、同じ規則で解析する。
 
-結果の行番号は 0 始まりなので、表示用に 1 を足す。
-
-コメント抽出の後、同じ blob を同じ grammar の `kind: ERROR` ルールで構文診断する。`ERROR` ノードが 1 件でも出れば構文エラーのあるファイルとして扱う。パーサーが欠落トークンだけを挿入し `ERROR` ノードを作らない構文エラーは、このルールでは検出できないので、出力が 0 件でも構文が正しいとは断定せず、未確認範囲に含める。
-
-```sh
-git cat-file blob "$blob" | ast-grep scan --stdin --json=stream --inline-rules '
-id: syntax-error
-language: TypeScript
-severity: hint
-rule:
-  kind: ERROR
-'
-```
-
-構文エラーが見つかったファイルや診断できなかったファイルは、検出済み件数（0 件を含む）と未確認範囲を示し、ファイル全体の件数は未確定とする。
-
-`ast-grep-ignore` のあるファイルは走査結果からコメントが欠けることがあるため、別の構文解析器で補うか、集計の未確認範囲として示す。
+Node.js がない環境では、`git ls-tree` と `git cat-file blob` で対象版を読み、`ast-grep scan --stdin` を `kind: comment` と `kind: ERROR` で実行する。行番号は 0 始まりなので 1 を足す。
