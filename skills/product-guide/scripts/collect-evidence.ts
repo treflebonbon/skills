@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const usage = `使い方:
-  collect-evidence <git repo> --commit <40 桁のコミット ID> --out <出力 JSON> [--path <接頭辞>]`;
+  collect-evidence <git repo> --commit <40 桁のコミット ID> --out <出力 JSON> [--path <接頭辞>] [--baseline]`;
 function fail(code: number, ...lines: string[]): never {
   console.error(lines.join("\n"));
   process.exit(code);
@@ -14,6 +14,10 @@ function fail(code: number, ...lines: string[]): never {
 const args = process.argv.slice(2);
 const repo = args.shift();
 const opts = new Map<string, string>();
+// 比較元の根拠は、対象版の根拠と ID が重ならないように BG にし、version を付ける。
+const flag = args.indexOf("--baseline");
+const baseline = flag !== -1;
+if (baseline) args.splice(flag, 1);
 for (let i = 0; i < args.length; i += 2) {
   const k = args[i];
   if (!["--commit", "--out", "--path"].includes(k) || args[i + 1] === undefined || opts.has(k))
@@ -151,8 +155,9 @@ for (const path of files) {
         (ancestor) => ancestor.kind() === "export_statement",
       );
       evidence.push({
-        id: `AG${evidence.length + 1}`,
+        id: `${baseline ? "BG" : "AG"}${evidence.length + 1}`,
         kind: "unverified",
+        ...(baseline && { version: "baseline" }),
         commit,
         path,
         symbol,

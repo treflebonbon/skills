@@ -192,3 +192,15 @@ test("メソッドの所属は直近の所有ノードで決め、オブジェ�
     "submit",
   ]);
 });
+
+test("--baseline は ID を BG にし、version を baseline にする", () => {
+  const { dir, a } = repo();
+  const plain = collectAt(dir, a).json.evidence;
+  const { r, json } = collectAt(dir, a, "--baseline");
+  expect(r.code, r.err).toBe(0);
+  expect(json.evidence).toEqual(
+    plain.map((e: any, i: number) => ({ ...e, id: `BG${i + 1}`, version: "baseline" })),
+  );
+  expect(plain.some((e: any) => "version" in e)).toBe(false);
+  expect(collectAt(dir, a, "--baseline", "--baseline").r.code).toBe(2);
+});
