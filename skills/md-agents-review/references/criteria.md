@@ -2,9 +2,7 @@
 
 Review has two orthogonal layers: **content curation** (§2–§5) and **phrasing quality** (§6). Scope is set in SKILL.md.
 
-## 1. Scope
-
-### Review unit (what gets a decision)
+## 1. Review unit (what gets a decision)
 
 Assign a decision to BOTH of the following; skip neither:
 
