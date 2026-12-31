@@ -5,7 +5,7 @@ description: 緊急時に repo-local worktree (.claude/worktrees / .worktrees / 
 
 # worktree-gc
 
-対応 OS・依存の不足や `--apply` の拒否が出たら [DEPENDENCIES.md](DEPENDENCIES.md) を読む。script はこの `SKILL.md` と同じ directory の `scripts/` にある。skill の directory を解決できない場合は場所を推測せず、適用を保留する。shell は bash 前提（zsh では変数名 `path` が `PATH` と連動する）。
+依存とOS条件、用語の補足は [DEPENDENCIES.md](DEPENDENCIES.md)。repo 単位の手順は Bash と Git 2.7 以降が必要。`--apply` の前に下の条件（fan-out は Home-wide の条件）を確かめ、満たせなければ適用しない。script はこの `SKILL.md` と同じ directory の `scripts/` にある。skill の directory を解決できない場合は場所を推測せず、適用を保留する。shell は bash 前提（zsh では変数名 `path` が `PATH` と連動する）。
 
 ## Steps
 
@@ -20,18 +20,19 @@ description: 緊急時に repo-local worktree (.claude/worktrees / .worktrees / 
 
 - 削除は `--apply` だけ。既定は dry-run で、`--diagnose` は `--apply` と併用しても診断のみ。
 - `out_of_root` は scope の区分、`keep_*` は in-root / main 側の保護理由。外部 worktree（`~/workspace` 等）は診断表示のみで削除しない。
-- `keep_open_pr` は `gh` 未導入・timeout・失敗による確認不能も含む。open PR があると断定せず、照会環境を復旧して同じ設定で再診断する。保護ガードは無効化しない。
-- 年齢の既定は 3 日（`--locked-age-days` 未指定時も同じ）。それより若い locked は稼働中の agent とみなして保護する。
+- `keep_open_pr` は open PR がある場合だけでなく、`gh` 未導入・timeout・失敗による確認不能も含む。open PR の存在を断定せず、確認不能なら照会環境を復旧して同設定で再診断する。保護ガードは無効化しない。
+- 年齢の既定値は単体・fan-out とも3日。`--locked-age-days` 未指定時も同じ値を使う。
+- locked は age ゲート。`--locked-age-days` 未満の locked はライブ agent とみなし保護される。
 - `removed=0` でも worktree が多い場合は、roots 外、dirty、detached、unique commit、open PR の保護が考えられる。
 
 ## Home-wide fan-out（明示の依頼だけ）
 
 `~/ghq/` の全 repo、`~/.herdr/worktrees/`、`~/orca/workspaces/` を横断するのは、ユーザーが明示的に求めたとき（例:「home 全体を掃除して」「ghq 全部まとめて worktree-gc して」）だけ。通常は上の単一 repo の手順にする。
 
-- preview（`--diagnose` / dry-run）は Bash 4.0 以降と GNU 互換の `readlink -f` が必要（macOS 標準の Bash 3.2 は不可）。`--apply` は Linux/WSL2 専用で、`/proc` の対象 process を検査できる場合だけ許可される。macOS、`hidepid`、一部 PID の cwd 読み取り失敗、mount 情報の欠落では適用を止め、preview と repo 単位の手順を案内する。
+- fan-out の preview (`--diagnose` / 既定 dry-run) と `--apply` は Bash 4.0 以降を必要とする。macOS 標準 `/bin/bash` 3.2 では動かない。path の正規化に GNU-compatible な `readlink -f` が必要で、preview の時刻確認は GNU/BSD `stat` を受け付ける。`--apply` は Linux/WSL2 専用で、読める `/proc`、GNU `stat -c`、PID の `cwd` と `/proc/self/mountinfo` の確認ができる場合に限る。macOS では preview を使い、削除は repo 単位の手順にする。 `hidepid`、一部 PID の cwd 読み取り失敗、必要な mount 情報の欠落でも適用を止め、preview と repo 単位の手順を案内する。全 repo へ適用する前に、この条件と [DEPENDENCIES.md](DEPENDENCIES.md) の fan-out の行（GNU `stat -c` を含む）を照合する。
 
 1. `bash <skill-dir>/scripts/worktree-gc-fanout.sh --diagnose --age-days 3` を実行する（`--ghq-root` / `--herdr-root` / `--orca-root` は別パスのときだけ指定）。出力は `source(repo|dangling)\treason\tscope\tbranch\tpath\trepo` の TSV。
-2. 集約した候補一覧を示す。対象 root の全件確認を求められた場合は、各 `<repo>/<worktree>` directory を別に列挙して Git の所有元・age と照合し、総数・候補数・対象外を分けて報告する（親 repo が ghq 外で生きている worktree と age 未達の dangling は TSV に出ない）。診断だけの依頼はここで完了。適用も依頼されていれば「まとめて適用するか」を 1 回だけ確認する（repo ごとの承認はしない）。
+2. 集約した候補一覧を示す。対象 root の全件確認を求められた場合は、各 `<repo>/<worktree>` directory を別に列挙して Git の所有元・age と照合し、総数・候補数・対象外を分けて報告する（親 repo が ghq 外で生きている worktree と age 未達の dangling は TSV に出ない）。診断だけの依頼はここで完了。適用も依頼されていれば「まとめて適用するか」を 1 回だけ確認する（選択式の質問ツールがあれば使う。repo ごとの承認はしない）。
 3. 承認されたら同じオプションに `--apply` を付けて実行する。
 4. `fanout done removed=N` の行と、herdr / orca root 配下の残数を報告する。
 
