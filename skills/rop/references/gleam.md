@@ -1,61 +1,14 @@
 # Gleam ROP Patterns
 
-## bind — `use` Expression
-
-`use` is syntactic sugar for monadic bind. It desugars to a callback.
-
-```gleam
-pub fn create_order(params: OrderParams) -> Result(Order, AppError) {
-  use validated <- result.try(validate(params))
-  use user <- result.try(fetch_user(validated.user_id))
-  use order <- result.try(save_order(build_order(user, validated)))
-  Ok(order)
-}
-```
-
-Desugars to:
+| 操作 | この形で書く |
+| --- | --- |
+| bind | `use v <- result.try(f())`。pipeline では `\|> result.try(f)` |
+| map | `\|> result.map(f)`。`use` の中の純粋な変換は `let` |
+| tee | stdlib に `tap` はないので、下の関数を定義するかインラインで書く。失敗しうる副作用は `use _ <- result.try(...)` |
+| plus | 各結果を `result.replace(Nil)` で型を揃えて `list.filter_map` でエラーを集め、`Result(a, List(e))` を返す |
 
 ```gleam
-pub fn create_order(params: OrderParams) -> Result(Order, AppError) {
-  result.try(validate(params), fn(validated) {
-    result.try(fetch_user(validated.user_id), fn(user) {
-      result.try(save_order(build_order(user, validated)), fn(order) {
-        Ok(order)
-      })
-    })
-  })
-}
-```
-
-## map — Pure Transformation
-
-```gleam
-pub fn process(id: String) -> Result(String, AppError) {
-  fetch_user(id)
-  |> result.map(fn(user) { string.lowercase(user.email) })
-}
-```
-
-Inside a `use` chain, just call the pure function directly:
-
-```gleam
-pub fn process(id: String) -> Result(String, AppError) {
-  use user <- result.try(fetch_user(id))
-  let email = string.lowercase(user.email)
-  Ok(email)
-}
-```
-
-## tee — Side Effects
-
-Gleam stdlib doesn't have `result.tap`. Define it or use inline:
-
-```gleam
-// Custom tap — operates on Result, stays on the two-track
-pub fn tap(
-  over result: Result(a, e),
-  with func: fn(a) -> Nil,
-) -> Result(a, e) {
+pub fn tap(over result: Result(a, e), with func: fn(a) -> Nil) -> Result(a, e) {
   case result {
     Ok(value) -> {
       func(value)
@@ -66,29 +19,7 @@ pub fn tap(
 }
 ```
 
-Usage in a pipeline (stays on the two-track):
-
-```gleam
-pub fn process(params) {
-  create_order(params)
-  |> tap(fn(o) { logger.info("Order created: " <> o.id) })
-}
-```
-
-For fallible side effects, chain with `use`:
-
-```gleam
-pub fn process(params) {
-  use order <- result.try(create_order(params))
-  use _ <- result.try(send_notification(order))
-  use _ <- result.try(audit_log(order))
-  Ok(order)
-}
-```
-
-## plus — Parallel Validation
-
-Accumulate errors with a custom combinator. Use `result.replace` to make heterogeneous results homogeneous for error collection:
+plus の例（成功値は元の Result から取り出し、失敗はエラーだけを集める）:
 
 ```gleam
 pub fn validate(params: Params) -> Result(ValidatedParams, List(AppError)) {
@@ -123,20 +54,8 @@ fn collect_errors(results: List(Result(Nil, AppError))) -> List(AppError) {
 }
 ```
 
-## Pipeline Composition with `|>`
+## レビュー基準
 
-```gleam
-pub fn process(input) {
-  input
-  |> validate()
-  |> result.try(canonicalize)
-  |> result.try(persist)
-  |> result.map(to_response)
-}
-```
-
-## Gotchas
-
-- **`result.tap` は stdlib にない**: Gleam は 1.0 を超えて安定運用されているが、現行の `gleam_stdlib` でも `gleam/result` と `gleam/function` のいずれにも `tap` は実装されていない。カスタム定義が必要（上記 tee セクション参照）
-- **`use` のスコープ**: `use` は残りの関数本体全体をコールバックに変換する。早期リターンの意味ではなく、continuation passing style
-- **Error 型の統一**: `Result(a, ErrorA)` と `Result(b, ErrorB)` を `use` で連鎖するには共通のエラー型（union type）が必要。Gleam に自動エラー合成はない
+- `gleam/result` にも `gleam/function` にも `tap` はない。
+- `use` は残りの関数本体をコールバックにする（continuation passing）。早期リターンではない。
+- `use` で連鎖する Error 型は共通の union type に揃える。自動のエラー合成はない。

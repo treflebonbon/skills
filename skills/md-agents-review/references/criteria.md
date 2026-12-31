@@ -1,35 +1,24 @@
 # AGENTS.md Review Criteria
 
-This file contains the criteria used by [skills/md-agents-review](../SKILL.md).
+Review has two orthogonal layers: **content curation** (§2–§5) and **phrasing quality** (§6). Scope is set in SKILL.md.
 
-Review has two orthogonal layers: **content curation** (§2–§5: keep / trim / move-to / delete) and **phrasing quality** (§6: reword kept sections to match GPT-5.5 prompt guidance).
-
-## 1. Scope
-
-- Target AGENTS.md, Codex rules, and repository-local agent guidance.
-- Ordinary Markdown documents, product docs, API docs, and user-facing docs are out of scope.
-- Send Claude-facing instruction files to `md-claude-review`.
-
-### Review unit (what gets a decision)
+## 1. Review unit (what gets a decision)
 
 Assign a decision to BOTH of the following; skip neither:
 
-1. **Preamble block** — the body from the `# Title` down to the first `## ` heading. Real AGENTS.md files often put the most load-bearing guidance (edit-flow rules, the AGENTS.md/CLAUDE.md split, top warnings) in this preamble. Skipping it because it has no `## ` heading drops the highest-leverage instructions from the deliverable. Treat the preamble as one decision unit and give it Keep / Trim / Reword / Move-to / Delete. If it covers several topics, split the decision per topic — but split only when the topics would receive different verbs; if they all resolve to the same decision, keep it as one unit. A non-empty preamble always receives at least one decision.
+1. **Preamble block** — the body from the `# Title` to the first `## ` heading. It often carries the most load-bearing guidance (edit-flow rules, the AGENTS.md/CLAUDE.md split, top warnings), so a non-empty preamble always receives at least one decision. Split it per topic only when the topics would receive different verbs.
 2. **Each `## ` section** — one decision per heading.
 
-The five decision verbs are Keep / Trim / Reword / Move-to / Delete (defined by the §7 Decision Matrix).
+The five decision verbs are Keep / Trim / Reword / Move-to / Delete (§7).
 
 ## 2. Project-Specific Brevity
 
-- Write only what Codex is likely to get wrong in that repository, not general advice.
-- Configuration explanations that are obvious from code, standard language conventions, and obvious quality goals are deletion candidates.
-- Shorten long background explanations. Move them only to a repository-local documentation path that exists and fits the content; if no suitable destination exists, prefer Delete over inventing a path.
+- Write only what Codex is likely to get wrong in that repository. Code-obvious configuration, standard language conventions and obvious quality goals are deletion candidates.
+- Shorten long background. Move it only to an existing repository-local documentation path that fits; with no suitable destination, prefer Delete over inventing a path.
 
 ## 3. Progressive Disclosure
 
-- Keep routinely needed rules in AGENTS.md.
-- Move low-frequency, long-form, or reference-style knowledge into separate files or skill references.
-- For moved information, briefly state in AGENTS.md when it should be read.
+Keep routinely needed rules in AGENTS.md. Move low-frequency, long-form or reference knowledge into separate files or skill references, and say in AGENTS.md when to read them.
 
 ## 4. Codex Runtime Fit
 
@@ -44,9 +33,7 @@ The five decision verbs are Keep / Trim / Reword / Move-to / Delete (defined by 
 
 ## 5. Grounded Claims
 
-- When saying "do this in this repo", confirm it is based on actual file paths, scripts, tests, or workflows.
-- Check that guesses, stale conventions, or other runtime constraints are not written as Codex rules.
-- Separate claims from assumptions, and leave unverified items as verification steps or questions.
+A "do this in this repo" rule must rest on actual paths, scripts, tests or workflows. Guesses, stale conventions and other runtimes' constraints are not Codex rules; leave unverified items as verification steps or questions.
 
 ## 6. GPT-5.5 Phrasing Quality
 

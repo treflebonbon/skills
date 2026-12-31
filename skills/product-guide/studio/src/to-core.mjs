@@ -1,6 +1,6 @@
 // @ts-check
 // studio の文書から共通コアへの射影。studio の JSON は変えず、読み取るだけで、ID を保つ。
-// 根拠区分と提案区分の読み替えは、../../core/core.mjs が定める。仕様は references/model.md の「共通コアへの射影」。
+// 根拠区分と提案区分の読み替えは、../../core/core.mjs が定める。仕様は ../../references/core.md の「studio の文書との対応」。
 import { evidenceKindOfOrigin, proposalOfStudioItem } from "../../core/core.mjs";
 import { canonical } from "./model.mjs";
 

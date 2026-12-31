@@ -192,3 +192,36 @@ test("メソッドの所属は直近の所有ノードで決め、オブジェ�
     "submit",
   ]);
 });
+
+test("--baseline は ID を BG にし、version を baseline にする", () => {
+  const { dir, a } = repo();
+  const plain = collectAt(dir, a).json.evidence;
+  const { r, json } = collectAt(dir, a, "--baseline");
+  expect(r.code, r.err).toBe(0);
+  expect(json.evidence).toEqual(
+    plain.map((e: any, i: number) => ({ ...e, id: `BG${i + 1}`, version: "baseline" })),
+  );
+  expect(plain.some((e: any) => "version" in e)).toBe(false);
+  const twice = collectAt(dir, a, "--baseline", "--baseline").r;
+  expect(twice.code).toBe(2);
+  expect(twice.err).toContain("未対応または不正な引数: --baseline");
+});
+
+test("オプションの値としての --baseline は、フラグとして消費しない", () => {
+  const { dir } = repo();
+  writeFileSync(join(dir, "--baseline.ts"), "export function flagNamed() {}\n");
+  git(dir, "add", "--", "--baseline.ts");
+  git(dir, "commit", "-qm", "c");
+  const c = git(dir, "rev-parse", "HEAD").out;
+  const asPath = collectAt(dir, c, "--path", "--baseline");
+  expect(asPath.r.code, asPath.r.err).toBe(0);
+  expect(asPath.json.evidence.map((e: any) => [e.id, e.path, "version" in e])).toEqual([
+    ["AG1", "--baseline.ts", false],
+  ]);
+  const work = mkdtempSync(join(tmpdir(), "pg-out-"));
+  const asOut = spawn([run, "run", collect, dir, "--commit", c, "--out", "--baseline"], work);
+  expect(asOut.code, asOut.err).toBe(0);
+  expect(JSON.parse(readFileSync(join(work, "--baseline"), "utf8")).evidence[0].id).toBe("AG1");
+  const both = collectAt(dir, c, "--path", "--baseline", "--baseline");
+  expect([both.r.code, both.json.evidence[0].id]).toEqual([0, "BG1"]);
+});
